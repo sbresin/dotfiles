@@ -35,10 +35,26 @@ type StatusMap = Record<string, McpStatus>
 
 const ACTIONS = ["list", "enable", "disable"] as const
 
+// The tool.definition hook runs while opencode is assembling a request, and
+// querying status calls back into the same server. Cache briefly and bound the
+// wait so a slow or wedged reply can never stall request construction.
+const CACHE_TTL_MS = 5_000
+const STATUS_TIMEOUT_MS = 2_000
+
 export const McpControlPlugin: Plugin = async ({ client, directory }) => {
-	async function status(): Promise<StatusMap> {
-		const res = await client.mcp.status({ query: { directory } })
-		return (res.data ?? {}) as StatusMap
+	let cache: { at: number; value: StatusMap } | undefined
+
+	async function status(opts?: { fresh?: boolean }): Promise<StatusMap> {
+		if (!opts?.fresh && cache && Date.now() - cache.at < CACHE_TTL_MS) {
+			return cache.value
+		}
+		const res = await client.mcp.status({
+			query: { directory },
+			signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+		})
+		const value = (res.data ?? {}) as StatusMap
+		cache = { at: Date.now(), value }
+		return value
 	}
 
 	function describe(name: string, s: McpStatus): string {
@@ -101,7 +117,7 @@ export const McpControlPlugin: Plugin = async ({ client, directory }) => {
 						.describe("server name; required for enable and disable"),
 				},
 				async execute({ action, server }) {
-					const servers = await status()
+					const servers = await status({ fresh: true })
 					const names = Object.keys(servers).sort()
 
 					if (action === "list") {
@@ -139,7 +155,9 @@ export const McpControlPlugin: Plugin = async ({ client, directory }) => {
 
 					// Re-query: connect() can succeed at the transport level while the
 					// server still reports needs_auth or failed.
-					const after = (await status())[server] ?? { status: "disabled" }
+					const after = (await status({ fresh: true }))[server] ?? {
+						status: "disabled" as const,
+					}
 					const note = hint(server, after)
 					return [
 						`MCP server "${server}": ${before} -> ${after.status}.`,
