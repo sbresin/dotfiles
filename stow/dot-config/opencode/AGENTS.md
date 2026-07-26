@@ -126,13 +126,13 @@ There are two browser toolsets available — use the right one:
 | Tool | When to use |
 |------|-------------|
 | **Playwright MCP** (`mcp_Playwright_*`) | Default for all web browsing. Has its own headless browser. |
-| **Chrome tools** (`mcp_Chrome`, `mcp_Chrome_stop`) | **Only** for Chrome DevTools debugging (inspecting network, console, DOM via CDP). |
+| **`chrome`** (`action: start \| stop`) | **Only** for Chrome DevTools debugging (inspecting network, console, DOM via CDP). |
 
-**Do NOT** call `mcp_Chrome` before using Playwright — they are independent.
-Playwright manages its own browser instance; calling `mcp_Chrome` first is
+**Do NOT** call `chrome` before using Playwright — they are independent.
+Playwright manages its own browser instance; calling `chrome` first is
 wasteful and confusing.
 
-Use `mcp_Chrome` only when you need to:
+Use `chrome` only when you need to:
 - Connect to an existing Chrome instance for debugging
 - Use Chrome DevTools Protocol features not available in Playwright
 - Debug a user's running browser session

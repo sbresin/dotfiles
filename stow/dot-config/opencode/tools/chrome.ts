@@ -64,79 +64,68 @@ async function waitForPort(
 	return false;
 }
 
+async function start(port: number): Promise<string> {
+	if (await isPortInUse(port)) {
+		const browser = await isChromiumDebugging(port);
+		if (browser) {
+			return `Chromium is already running with remote debugging on port ${port} (${browser}).`;
+		}
+		return `Port ${port} is already in use by another process — cannot start Chromium debugging.`;
+	}
+
+	const proc = Bun.spawn([CHROMIUM_BIN, `--remote-debugging-port=${port}`], {
+		stdout: "ignore",
+		stderr: "ignore",
+	});
+	proc.unref();
+
+	if (!(await waitForPort(port))) {
+		return `Chromium was launched but port ${port} did not become available within 5 seconds. Check manually.`;
+	}
+
+	return `Chromium launched with remote debugging on port ${port} (pid ${proc.pid}).`;
+}
+
+async function stop(port: number): Promise<string> {
+	const pid = await getPidOnPort(port);
+	if (!pid) {
+		return `Nothing is listening on port ${port} — no instance to stop.`;
+	}
+
+	try {
+		process.kill(pid, "SIGTERM");
+	} catch (e: any) {
+		throw new Error(`Failed to kill pid ${pid}: ${e.message}`);
+	}
+
+	// Wait briefly for the port to free up
+	const deadline = Date.now() + 3000;
+	while (Date.now() < deadline) {
+		if (!(await isPortInUse(port))) {
+			return `Stopped Chromium debugging instance (pid ${pid}) on port ${port}.`;
+		}
+		await Bun.sleep(250);
+	}
+
+	return `Sent SIGTERM to pid ${pid} but port ${port} is still in use after 3 seconds.`;
+}
+
 export default tool({
 	description:
-		"Launch Ungoogled Chromium with remote debugging enabled, for use with the chrome-dev MCP. " +
-		"Returns once the debugging port is confirmed listening.",
+		"Start or stop Ungoogled Chromium with remote debugging, for Chrome DevTools " +
+		"Protocol work. Only needed for CDP debugging — use the Playwright MCP for " +
+		"normal browsing.",
 	args: {
+		action: tool.schema
+			.enum(["start", "stop"])
+			.describe("start launches Chromium and waits for the port; stop kills it"),
 		port: tool.schema
 			.number()
 			.optional()
 			.describe(`Remote debugging port (default: ${DEFAULT_PORT})`),
 	},
-	async execute(args) {
-		const port = args.port ?? DEFAULT_PORT;
-
-		if (await isPortInUse(port)) {
-			const browser = await isChromiumDebugging(port);
-			if (browser) {
-				return `Chromium is already running with remote debugging on port ${port} (${browser}).`;
-			}
-			return `Port ${port} is already in use by another process — cannot start Chromium debugging.`;
-		}
-
-		const proc = Bun.spawn(
-			[CHROMIUM_BIN, `--remote-debugging-port=${port}`],
-			{
-				stdout: "ignore",
-				stderr: "ignore",
-			},
-		);
-		proc.unref();
-
-		const ready = await waitForPort(port);
-		if (!ready) {
-			return `Chromium was launched but port ${port} did not become available within 5 seconds. Check manually.`;
-		}
-
-		return `Chromium launched with remote debugging on port ${port} (pid ${proc.pid}).`;
-	},
-});
-
-export const stop = tool({
-	description:
-		"Stop a running Chromium remote debugging instance by killing the process on the debugging port.",
-	args: {
-		port: tool.schema
-			.number()
-			.optional()
-			.describe(
-				`Remote debugging port to stop (default: ${DEFAULT_PORT})`,
-			),
-	},
-	async execute(args) {
-		const port = args.port ?? DEFAULT_PORT;
-
-		const pid = await getPidOnPort(port);
-		if (!pid) {
-			return `Nothing is listening on port ${port} — no instance to stop.`;
-		}
-
-		try {
-			process.kill(pid, "SIGTERM");
-		} catch (e: any) {
-			throw new Error(`Failed to kill pid ${pid}: ${e.message}`);
-		}
-
-		// Wait briefly for the port to free up
-		const start = Date.now();
-		while (Date.now() - start < 3000) {
-			if (!(await isPortInUse(port))) {
-				return `Stopped Chromium debugging instance (pid ${pid}) on port ${port}.`;
-			}
-			await Bun.sleep(250);
-		}
-
-		return `Sent SIGTERM to pid ${pid} but port ${port} is still in use after 3 seconds.`;
+	async execute({ action, port }) {
+		const target = port ?? DEFAULT_PORT;
+		return action === "start" ? start(target) : stop(target);
 	},
 });

@@ -6,6 +6,41 @@ import { tool } from "@opencode-ai/plugin"
 // to exit, causing 45-60 second delays. Using Bun.spawn() with proc.unref()
 // properly detaches from the forked daemon.
 
+type Backend = {
+  cmd: string
+  args: (mimeType?: string) => string[]
+  label: string
+  detach: boolean
+  supportsMime: boolean
+}
+
+const BACKENDS: Backend[] = [
+  {
+    cmd: "wl-copy",
+    args: (mimeType) => (mimeType ? ["wl-copy", "--type", mimeType] : ["wl-copy"]),
+    label: "wl-copy (Wayland)",
+    detach: true,
+    supportsMime: true,
+  },
+  {
+    cmd: "xclip",
+    args: (mimeType) =>
+      mimeType
+        ? ["xclip", "-selection", "clipboard", "-t", mimeType]
+        : ["xclip", "-selection", "clipboard"],
+    label: "xclip (X11)",
+    detach: true,
+    supportsMime: true,
+  },
+  {
+    cmd: "pbcopy",
+    args: () => ["pbcopy"],
+    label: "pbcopy (macOS)",
+    detach: false,
+    supportsMime: false,
+  },
+]
+
 async function hasCommand(cmd: string): Promise<boolean> {
   try {
     await Bun.$`which ${cmd}`.quiet()
@@ -15,96 +50,54 @@ async function hasCommand(cmd: string): Promise<boolean> {
   }
 }
 
-function mimeLabel(mimeType?: string): string {
-  return mimeType ? ` as ${mimeType}` : ""
-}
-
-async function copyToClipboard(text: string, mimeType?: string): Promise<string> {
-  if (await hasCommand("wl-copy")) {
-    const args = mimeType ? ["wl-copy", "--type", mimeType] : ["wl-copy"]
-    const proc = Bun.spawn(args, {
-      stdin: new Blob([text]),
-    })
-    proc.unref()
-    await proc.exited
-    return `Copied to clipboard${mimeLabel(mimeType)} using wl-copy (Wayland)`
+async function pickBackend(): Promise<Backend> {
+  for (const backend of BACKENDS) {
+    if (await hasCommand(backend.cmd)) return backend
   }
-  if (await hasCommand("xclip")) {
-    const args = mimeType
-      ? ["xclip", "-selection", "clipboard", "-t", mimeType]
-      : ["xclip", "-selection", "clipboard"]
-    const proc = Bun.spawn(args, {
-      stdin: new Blob([text]),
-    })
-    proc.unref()
-    await proc.exited
-    return `Copied to clipboard${mimeLabel(mimeType)} using xclip (X11)`
-  }
-  if (await hasCommand("pbcopy")) {
-    const proc = Bun.spawn(["pbcopy"], {
-      stdin: new Blob([text]),
-    })
-    await proc.exited
-    const note = mimeType ? " (mimeType ignored — pbcopy only supports plain text)" : ""
-    return `Copied to clipboard using pbcopy (macOS)${note}`
-  }
-  throw new Error("No clipboard tool available. Install wl-copy (Wayland), xclip (X11), or use macOS (pbcopy).")
-}
-
-async function copyFileToClipboard(path: string, mimeType?: string): Promise<string> {
-  if (await hasCommand("wl-copy")) {
-    const args = mimeType ? ["wl-copy", "--type", mimeType] : ["wl-copy"]
-    const proc = Bun.spawn(args, {
-      stdin: Bun.file(path),
-    })
-    proc.unref()
-    await proc.exited
-    return `Copied contents of ${path} to clipboard${mimeLabel(mimeType)} using wl-copy (Wayland)`
-  }
-  if (await hasCommand("xclip")) {
-    const args = mimeType
-      ? ["xclip", "-selection", "clipboard", "-t", mimeType]
-      : ["xclip", "-selection", "clipboard"]
-    const proc = Bun.spawn(args, {
-      stdin: Bun.file(path),
-    })
-    proc.unref()
-    await proc.exited
-    return `Copied contents of ${path} to clipboard${mimeLabel(mimeType)} using xclip (X11)`
-  }
-  if (await hasCommand("pbcopy")) {
-    const proc = Bun.spawn(["pbcopy"], {
-      stdin: Bun.file(path),
-    })
-    await proc.exited
-    const note = mimeType ? " (mimeType ignored — pbcopy only supports plain text)" : ""
-    return `Copied contents of ${path} to clipboard using pbcopy (macOS)${note}`
-  }
-  throw new Error("No clipboard tool available. Install wl-copy (Wayland), xclip (X11), or use macOS (pbcopy).")
+  throw new Error(
+    "No clipboard tool available. Install wl-copy (Wayland), xclip (X11), or use macOS (pbcopy).",
+  )
 }
 
 export default tool({
-  description: "Copy text to the system clipboard. Uses wl-copy on Wayland, xclip on X11, or pbcopy on macOS.",
+  description:
+    "Copy text or the contents of a file to the system clipboard. " +
+    "Pass exactly one of `text` or `path`. " +
+    "Uses wl-copy on Wayland, xclip on X11, or pbcopy on macOS.",
   args: {
-    text: tool.schema.string().describe("The text to copy to the clipboard"),
-    mimeType: tool.schema.string().optional().describe(
-      "MIME type for the clipboard content (e.g., 'text/html', 'text/plain'). Defaults to text/plain.",
-    ),
+    text: tool.schema.string().optional().describe("Literal text to copy"),
+    path: tool.schema
+      .string()
+      .optional()
+      .describe("Path to a file whose contents to copy"),
+    mimeType: tool.schema
+      .string()
+      .optional()
+      .describe(
+        "MIME type for the clipboard content (e.g. 'text/html', 'image/png'). " +
+          "Defaults to text/plain. Ignored by pbcopy.",
+      ),
   },
-  async execute(args) {
-    return copyToClipboard(args.text, args.mimeType)
-  },
-})
+  async execute({ text, path, mimeType }) {
+    if ((text === undefined) === (path === undefined)) {
+      throw new Error("Pass exactly one of `text` or `path`.")
+    }
 
-export const file = tool({
-  description: "Copy contents of a file to the system clipboard. Uses wl-copy on Wayland, xclip on X11, or pbcopy on macOS.",
-  args: {
-    path: tool.schema.string().describe("Path to the file whose contents to copy"),
-    mimeType: tool.schema.string().optional().describe(
-      "MIME type for the clipboard content (e.g., 'image/png', 'text/html'). Defaults to text/plain.",
-    ),
-  },
-  async execute(args) {
-    return copyFileToClipboard(args.path, args.mimeType)
+    const backend = await pickBackend()
+    const stdin = path !== undefined ? Bun.file(path) : new Blob([text!])
+
+    const proc = Bun.spawn(backend.args(mimeType), { stdin })
+    if (backend.detach) proc.unref()
+    await proc.exited
+
+    const source = path !== undefined ? `contents of ${path}` : "text"
+    const mime =
+      mimeType === undefined
+        ? ""
+        : backend.supportsMime
+          ? ` as ${mimeType}`
+          : ` (mimeType ignored — ${backend.cmd} only supports plain text)`
+
+    return `Copied ${source} to clipboard${mime} using ${backend.label}`
   },
 })
