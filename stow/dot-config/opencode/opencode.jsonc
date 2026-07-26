@@ -73,10 +73,12 @@
 		},
 	},
 	"mcp": {
+		// Heavy servers stay off at startup; enable on demand with the `mcp` tool
+		// (plugins/mcp-control.ts). slack ~17k tok, atlassian ~14k tok of schema.
 		"slack": {
 			"type": "remote",
 			"url": "https://mcp.slack.com/mcp",
-			"enabled": true,
+			"enabled": false,
 			"oauth": {
 				"clientId": "1601185624273.8899143856786",
 				"redirectUri": "http://localhost:3118/callback",
