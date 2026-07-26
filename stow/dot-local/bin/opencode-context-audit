@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+"""Attribute an opencode session's context window to its actual sources.
+
+opencode persists per-message token totals and every message part, but it never
+persists the system prompt or the tool schemas -- session_input and
+session_context_epoch are empty tables. Those two are the whole fixed overhead
+of a session, which is why context bloat cannot be diagnosed from the database
+alone.
+
+The context-audit plugin snapshots system+tools from the request-construction
+hooks. This script joins that snapshot with the database and reports where the
+tokens went.
+
+Counting is exact by default: Anthropic's /v1/messages/count_tokens endpoint is
+the real tokenizer for the model in question, it is free, and it does not count
+against message quota. Byte-per-token ratios vary from 2.5 (dense JSON tool
+schemas) to 4.6 (English prose), so any bytes/4 style estimate is off by enough
+to send you after the wrong target. Use --offline to fall back to calibrated
+ratios when there is no network or the token has expired.
+
+Every byte of the system prompt is either matched to a known section or
+reported under "unattributed" with a preview, and the total is reconciled
+against the database. A breakdown that does not reconcile is a breakdown that
+is lying to you.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+XDG_DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+XDG_CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+SNAP_DIR = XDG_DATA / "opencode" / "context-audit"
+DB = XDG_DATA / "opencode" / "opencode.db"
+AUTH = XDG_DATA / "opencode" / "auth.json"
+CACHE = XDG_CACHE / "opencode-context-audit" / "tokens.json"
+MODELS = XDG_CACHE / "opencode" / "models.json"
+
+COUNT_URL = "https://api.anthropic.com/v1/messages/count_tokens"
+COUNT_MODEL = "claude-opus-4-5"
+COUNT_SCHEMA = "v2"  # bump to invalidate cached counts when semantics change
+
+# Calibrated on 2026-07-26 against count_tokens; only used with --offline.
+RATIO_JSON = 3.4
+RATIO_PROSE = 4.0
+
+
+# --------------------------------------------------------------------------- #
+# token counting
+# --------------------------------------------------------------------------- #
+
+class Counter:
+    """Exact counts via count_tokens, with an on-disk cache and a fallback."""
+
+    def __init__(self, offline: bool = False) -> None:
+        self.offline = offline
+        self.token: str | None = None
+        self.cache: dict[str, int] = {}
+        self.exact = 0
+        self.approx = 0
+        self.baseline = 0
+
+        if CACHE.exists():
+            try:
+                self.cache = json.loads(CACHE.read_text())
+            except Exception:
+                self.cache = {}
+
+        if not offline:
+            try:
+                self.token = json.loads(AUTH.read_text())["anthropic"]["access"]
+            except Exception:
+                self.offline = True
+
+        if not self.offline:
+            got = self._api({"model": COUNT_MODEL, "messages": [{"role": "user", "content": "x"}]})
+            if got is None:
+                self.offline = True
+            else:
+                self.baseline = got
+
+    def save(self) -> None:
+        try:
+            CACHE.parent.mkdir(parents=True, exist_ok=True)
+            CACHE.write_text(json.dumps(self.cache))
+        except Exception:
+            pass
+
+    def _api(self, body: dict) -> int | None:
+        req = urllib.request.Request(COUNT_URL, data=json.dumps(body).encode())
+        for k, v in (
+            ("content-type", "application/json"),
+            ("authorization", f"Bearer {self.token}"),
+            ("anthropic-version", "2023-06-01"),
+            ("anthropic-beta", "oauth-2025-04-20"),
+            ("user-agent", "claude-cli/2.1.87 (external, cli)"),
+        ):
+            req.add_header(k, v)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read())["input_tokens"]
+        except Exception:
+            return None
+
+    def _counted(self, key: str, body: dict, nbytes: int, ratio: float) -> int:
+        if key in self.cache:
+            self.exact += 1
+            return self.cache[key]
+        if not self.offline:
+            got = self._api(body)
+            if got is not None:
+                n = max(got - self.baseline, 0)
+                self.cache[key] = n
+                self.exact += 1
+                return n
+        self.approx += 1
+        return round(nbytes / ratio)
+
+    def text(self, s: str) -> int:
+        if not s:
+            return 0
+        key = f"t{COUNT_SCHEMA}:" + hashlib.sha256(s.encode()).hexdigest()
+        body = {
+            "model": COUNT_MODEL,
+            "system": [{"type": "text", "text": s}],
+            "messages": [{"role": "user", "content": "x"}],
+        }
+        return self._counted(key, body, len(s), RATIO_PROSE)
+
+    # A request that declares any tools at all pays a fixed scaffold cost for the
+    # tool-use section. Counting each tool in isolation therefore re-charges that
+    # scaffold once per tool -- for 40+ tools that is tens of thousands of phantom
+    # tokens. Measure each tool as the *marginal* cost on top of a sentinel tool,
+    # and account for the scaffold once, separately.
+    SENTINEL = {"name": "_", "description": "", "input_schema": {"type": "object"}}
+
+    def _wire(self, t: dict) -> dict:
+        return {
+            "name": t.get("id") or t.get("name") or "x",
+            "description": t.get("description") or "",
+            "input_schema": t.get("parameters") or {"type": "object"},
+        }
+
+    def scaffold(self) -> int:
+        """Cost of declaring a tools section at all, sentinel included."""
+        key = f"S{COUNT_SCHEMA}:sentinel"
+        body = {
+            "model": COUNT_MODEL,
+            "messages": [{"role": "user", "content": "x"}],
+            "tools": [self.SENTINEL],
+        }
+        return self._counted(key, body, 0, RATIO_JSON)
+
+    def tool(self, t: dict) -> int:
+        """Marginal cost of one tool, excluding the shared scaffold."""
+        blob = json.dumps(t, sort_keys=True)
+        key = f"T{COUNT_SCHEMA}:" + hashlib.sha256(blob.encode()).hexdigest()
+        if key in self.cache:
+            self.exact += 1
+            return self.cache[key]
+        if not self.offline:
+            body = {
+                "model": COUNT_MODEL,
+                "messages": [{"role": "user", "content": "x"}],
+                "tools": [self.SENTINEL, self._wire(t)],
+            }
+            got = self._api(body)
+            if got is not None:
+                n = max(got - self.baseline - self.scaffold(), 0)
+                self.cache[key] = n
+                self.exact += 1
+                return n
+        self.approx += 1
+        return round(len(blob) / RATIO_JSON)
+
+    def tools_total(self, tools: list[dict]) -> int:
+        """Ground-truth cost of the whole tools section in one call."""
+        wire = [self._wire(t) for t in tools]
+        key = f"A{COUNT_SCHEMA}:" + hashlib.sha256(json.dumps(wire, sort_keys=True).encode()).hexdigest()
+        body = {
+            "model": COUNT_MODEL,
+            "messages": [{"role": "user", "content": "x"}],
+            "tools": wire,
+        }
+        return self._counted(key, body, len(json.dumps(wire)), RATIO_JSON)
+
+
+# --------------------------------------------------------------------------- #
+# system prompt segmentation
+# --------------------------------------------------------------------------- #
+
+def segment_system(system: str) -> list[tuple[str, str]]:
+    """Split the system prompt into (label, text). Spans not matched by any
+    known marker come back as 'unattributed' so nothing hides."""
+    spans: list[tuple[int, int, str]] = []
+
+    def mark(pattern: str, label: str, flags: int = re.S) -> None:
+        for m in re.finditer(pattern, system, flags):
+            spans.append((m.start(), m.end(), label))
+
+    # MCP server instructions, one entry per server.
+    for m in re.finditer(r"<mcp_instructions>.*?</mcp_instructions>", system, re.S):
+        block = m.group(0)
+        servers = re.findall(r'<server name="([^"]+)">', block)
+        label = f"mcp_instructions ({', '.join(servers)})" if servers else "mcp_instructions"
+        spans.append((m.start(), m.end(), label))
+
+    # Skill catalogue, including the two-line preamble that precedes it.
+    for m in re.finditer(
+        r"(?:Skills provide specialized instructions.*?description\.\s*)?<available_skills>.*?</available_skills>",
+        system,
+        re.S,
+    ):
+        n = len(re.findall(r"<skill>", m.group(0)))
+        spans.append((m.start(), m.end(), f"available_skills ({n} skills)"))
+
+    # Environment block plus the "Instructions from:" pointer line.
+    mark(
+        r"(?:Environment context you are running in:|Here is some useful information about the environment you are running in:)\s*<env>.*?</env>[^\n]*(?:\n[^\n]*Instructions from:[^\n]*)?",
+        "environment + instruction paths",
+    )
+    mark(r"<system-reminder>.*?</system-reminder>", "system-reminder")
+    mark(r"# Plan Mode - System Reminder.*?(?=\n#(?!#)|\Z)", "plan-mode reminder")
+
+    spans.sort()
+    merged: list[tuple[int, int, str]] = []
+    for s, e, label in spans:
+        if merged and s < merged[-1][1]:
+            continue  # drop overlaps; first match wins
+        merged.append((s, e, label))
+
+    out: list[tuple[str, str]] = []
+    cursor = 0
+    for s, e, label in merged:
+        if s > cursor:
+            out.append(("unattributed", system[cursor:s]))
+        out.append((label, system[s:e]))
+        cursor = e
+    if cursor < len(system):
+        out.append(("unattributed", system[cursor:]))
+
+    # The leading unattributed chunk is the base system prompt / agent prompt.
+    for i, (label, text) in enumerate(out):
+        if label == "unattributed" and text.strip():
+            if len(text) > 500:
+                out[i] = ("base system prompt", text)
+            break
+
+    # Instruction files are appended straight after the "Instructions from:"
+    # pointer line, so an unattributed chunk in that position is AGENTS.md & co.
+    paths: list[str] = []
+    for m in re.finditer(r"Instructions from:\s*([^\n]+)", system):
+        paths += [p.strip() for p in m.group(1).split(",") if p.strip()]
+    names = ", ".join(sorted({Path(p).name for p in paths})) or "AGENTS.md"
+    for i in range(1, len(out)):
+        if out[i][0] == "unattributed" and out[i - 1][0] == "environment + instruction paths":
+            out[i] = (f"instruction files ({names})", out[i][1])
+
+    return [(lbl, txt) for lbl, txt in out if txt.strip()]
+
+
+# --------------------------------------------------------------------------- #
+# database
+# --------------------------------------------------------------------------- #
+
+def db_truth(session_id: str | None) -> dict | None:
+    if not DB.exists():
+        return None
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    if session_id:
+        rows = con.execute(
+            "select id, data from message where session_id=? order by rowid", (session_id,)
+        ).fetchall()
+    else:
+        sid = con.execute("select id from session order by rowid desc limit 1").fetchone()
+        if not sid:
+            return None
+        rows = con.execute(
+            "select id, data from message where session_id=? order by rowid", (sid[0],)
+        ).fetchall()
+
+    first = None
+    for mid, data in rows:
+        m = json.loads(data)
+        if m.get("role") != "assistant":
+            continue
+        tk = m.get("tokens") or {}
+        cache = tk.get("cache") or {}
+        total = tk.get("input", 0) + cache.get("read", 0) + cache.get("write", 0)
+        if total <= 100:
+            continue
+        tools = 0
+        for (pd,) in con.execute("select data from part where message_id=?", (mid,)):
+            if json.loads(pd).get("type") == "tool":
+                tools += 1
+        first = {"messageID": mid, "prompt_tokens": total, "tool_calls": tools,
+                 "model": m.get("modelID")}
+        break
+    return first
+
+
+def context_limit(snapshot: dict) -> int | None:
+    model = snapshot.get("model") or {}
+    lim = (model.get("limit") or {}).get("context")
+    if lim:
+        return lim
+    mid = model.get("id") or snapshot.get("modelID")
+    if not mid or not MODELS.exists():
+        return None
+    try:
+        blob = json.loads(MODELS.read_text())
+    except Exception:
+        return None
+    found: list[int] = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k == mid and isinstance(v, dict):
+                    c = (v.get("limit") or {}).get("context")
+                    if c:
+                        found.append(c)
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(blob)
+    return found[0] if found else None
+
+
+# --------------------------------------------------------------------------- #
+# report
+# --------------------------------------------------------------------------- #
+
+def bar(frac: float, width: int = 22) -> str:
+    filled = int(round(frac * width))
+    return "#" * filled + "." * (width - filled)
+
+
+def group_of(tool_id: str, servers: list[str]) -> str:
+    for s in sorted(servers, key=len, reverse=True):
+        if tool_id == s or tool_id.startswith(s + "_"):
+            return f"mcp:{s}"
+    return "built-in / plugin"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Attribute an opencode session's context window.")
+    ap.add_argument("--file", type=Path, help="snapshot JSON (default: latest)")
+    ap.add_argument("--session", help="session ID to reconcile against")
+    ap.add_argument("--offline", action="store_true", help="skip count_tokens, use ratios")
+    ap.add_argument("--detail", action="store_true", help="list every tool individually")
+    ap.add_argument("--top", type=int, default=12, help="tools to show per group (default 12)")
+    ap.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    args = ap.parse_args()
+
+    path = args.file
+    if path is None:
+        path = SNAP_DIR / "latest.json"
+    if not path.exists():
+        print(f"No snapshot at {path}.", file=sys.stderr)
+        print("Is plugins/context-audit.ts loaded? It writes on each request; "
+              "send one message after starting opencode.", file=sys.stderr)
+        return 1
+
+    snap = json.loads(path.read_text())
+    counter = Counter(offline=args.offline)
+    servers = sorted((snap.get("mcp") or {}).keys())
+    connected = [s for s, v in (snap.get("mcp") or {}).items()
+                 if (v or {}).get("status") == "connected"]
+
+    rows: list[tuple[str, str, int]] = []
+    for label, text in segment_system(snap.get("system") or ""):
+        rows.append(("system", label, counter.text(text)))
+
+    tools = snap.get("tools") or []
+    scaffold = counter.scaffold() if tools else 0  # warm cache before threads race
+    tools_total = counter.tools_total(tools) if tools else 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        counts = list(pool.map(counter.tool, tools))
+    counter.save()
+
+    tool_rows = [(group_of(t.get("id", ""), servers), t.get("id", "?"), n)
+                 for t, n in zip(tools, counts)]
+
+    # Per-tool marginals plus the one-off scaffold should reproduce tools_total;
+    # whatever is left over is shared//rounding and gets its own line so the
+    # tool section reconciles rather than silently drifting.
+    marginal_sum = sum(n for _, _, n in tool_rows)
+    shared = tools_total - marginal_sum - scaffold
+    total = sum(n for _, _, n in rows) + tools_total
+    truth = db_truth(args.session or snap.get("sessionID"))
+    limit = context_limit(snap)
+
+    if args.json:
+        print(json.dumps({
+            "snapshot": str(path), "capturedAt": snap.get("capturedAt"),
+            "sessionID": snap.get("sessionID"), "agent": snap.get("agent"),
+            "system": [{"label": l, "tokens": n} for _, l, n in rows],
+            "tools": [{"group": g, "id": i, "tokens": n} for g, i, n in tool_rows],
+            "tools_total": tools_total, "tool_scaffold": scaffold, "tools_shared": shared,
+            "measured_total": total, "db": truth, "context_limit": limit,
+            "exact": counter.exact, "approximated": counter.approx,
+        }, indent=2))
+        return 0
+
+    # Report what actually happened, not what was requested: --offline with a warm
+    # cache still yields exact counts, and a mid-run token expiry silently
+    # degrades some of them.
+    if counter.approx == 0:
+        mode = "exact (cached)" if counter.offline else "exact (count_tokens)"
+    elif counter.exact == 0:
+        mode = "APPROXIMATE (calibrated ratios)"
+    else:
+        mode = "MIXED -- some values approximated"
+    print(f"opencode context audit    {snap.get('capturedAt', '?')}")
+    print(f"snapshot   {path}")
+    print(f"session    {snap.get('sessionID', '?')}   agent={snap.get('agent', '?')}"
+          f"   model={(snap.get('model') or {}).get('id', '?')}")
+    print(f"counting   {mode}   [{counter.exact} counted, {counter.approx} estimated]")
+    if servers:
+        print(f"mcp        connected: {', '.join(connected) or 'none'}"
+              f"   disabled: {len(servers) - len(connected)}")
+    print()
+
+    def section(title: str, items: list[tuple[str, int]]) -> int:
+        sub = sum(n for _, n in items)
+        if not items:
+            return 0
+        print(f"{title}  ({sub:,} tok, {sub / total * 100:.1f}% of measured)")
+        for label, n in sorted(items, key=lambda x: -x[1]):
+            print(f"  {n:>7,}  {n / total * 100:>5.1f}%  {bar(n / total)}  {label}")
+        print()
+        return sub
+
+    sys_total = section("SYSTEM PROMPT", [(l, n) for _, l, n in rows])
+
+    groups: dict[str, list[tuple[str, int]]] = {}
+    for g, i, n in tool_rows:
+        groups.setdefault(g, []).append((i, n))
+
+    print(f"TOOL SCHEMAS  ({tools_total:,} tok, {tools_total / total * 100:.1f}% of measured)")
+    for g in sorted(groups, key=lambda k: -sum(n for _, n in groups[k])):
+        items = sorted(groups[g], key=lambda x: -x[1])
+        sub = sum(n for _, n in items)
+        print(f"  {sub:>7,}  {sub / total * 100:>5.1f}%  {bar(sub / total)}  "
+              f"{g}  ({len(items)} tools)")
+        shown = items if args.detail else items[: args.top]
+        for label, n in shown:
+            print(f"           {n:>7,}  {label}")
+        if len(items) > len(shown):
+            rest = sum(n for _, n in items[len(shown):])
+            print(f"           {rest:>7,}  ... {len(items) - len(shown)} more "
+                  f"(--detail to list)")
+    print(f"  {scaffold:>7,}  {scaffold / total * 100:>5.1f}%  {bar(scaffold / total)}  "
+          f"tool-use scaffold (fixed, charged once)")
+    if shared:
+        print(f"  {shared:>7,}  {shared / total * 100:>5.1f}%  {bar(abs(shared) / total)}  "
+              f"shared // rounding across tools")
+    print()
+
+    print(f"{'measured total':<28}{total:>9,}")
+    if limit:
+        print(f"{'model context limit':<28}{limit:>9,}   "
+              f"({total / limit * 100:.1f}% consumed at start)")
+    if truth:
+        delta = truth["prompt_tokens"] - total
+        print(f"{'database ground truth':<28}{truth['prompt_tokens']:>9,}   "
+              f"(first assistant msg, {truth['tool_calls']} tool calls)")
+        print(f"{'unreconciled delta':<28}{delta:>+9,}   "
+              f"({abs(delta) / truth['prompt_tokens'] * 100:.1f}%)")
+        if truth["tool_calls"] > 0:
+            print("  note: that message ran tool calls, so its total is cumulative;"
+                  " compare against a fresh single-reply session")
+    else:
+        print("database ground truth       unavailable (no completed assistant message)")
+
+    unattr = [n for _, l, n in rows if l == "unattributed"]
+    if unattr:
+        print(f"\nUNATTRIBUTED SYSTEM TEXT ({sum(unattr):,} tok) -- previews:")
+        for label, text in segment_system(snap.get("system") or ""):
+            if label != "unattributed":
+                continue
+            head = re.sub(r"\s+", " ", text.strip())[:160]
+            print(f"  {len(text):>7} B  {head}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
