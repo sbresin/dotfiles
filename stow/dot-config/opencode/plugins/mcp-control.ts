@@ -3,12 +3,30 @@ import { type Plugin, tool } from "@opencode-ai/plugin"
 // Runtime MCP server control.
 //
 // Heavy MCP servers cost a lot of context purely by existing: their tool
-// schemas are injected into every request. Measured on 2026-07-26:
+// schemas are injected into every request. Re-measured on 2026-07-27:
 //
-//   slack       ~17,000 tok  (19 tools; 2 canvas tools embed a ~6.5KB spec each)
-//   atlassian   ~14,100 tok  (31 tools; 4 Confluence tools embed a ~2.5KB spec)
-//   playwright   ~4,500 tok  (23 tools)
-//   nixos        ~1,600 tok  (2 tools)
+//   google-workspace  58,816 tok
+//   atlassian         20,670 tok
+//   github            19,229 tok
+//   slack             18,402 tok
+//   chrome-devtools    8,244 tok
+//   playwright         5,628 tok
+//   terraform          4,760 tok
+//   nixos              3,726 tok  (2 tools; ~567 of it is the instructions block)
+//
+// Method: flip exactly one server to `enabled: true`, start a fresh headless
+// session (`opencode run --agent plan "hi"`), and read the first assistant
+// message's `input + cache.read + cache.write` out of opencode.db. That is what
+// the API billed. The 22,934 tok baseline reproduced exactly across all runs and
+// the marginals are additive with no interaction term, checked two ways for
+// playwright and nixos.
+//
+// Do NOT trust `opencode-context-audit` for these numbers. Its snapshot never
+// sees MCP tools at all (the `tool.definition` hook does not fire for them), and
+// it stores built-in `parameters` as Effect Schema AST rather than the wire JSON
+// Schema, so count_tokens rejects every tool with `input_schema: type: Field
+// required` and it silently falls back to bytes/3.4. The previous numbers here
+// came from that pipeline and were low by 8-133%.
 //
 // So the heavy ones are marked `enabled: false` in opencode.jsonc and turned on
 // only when needed. This is safe because `MCP.connect(name)` in opencode

@@ -127,7 +127,7 @@
 				"--isolated",
 				"--browser=chromium",
 			],
-			"enabled": true,
+			"enabled": false,
 		},
 		"sentry": {
 			"type": "remote",
