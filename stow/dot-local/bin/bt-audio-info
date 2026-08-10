@@ -7,6 +7,7 @@ for connected Bluetooth audio devices.
 """
 
 import json
+import math
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -23,11 +24,12 @@ SBC_FREQ = {
     0x10: (48000, "48 kHz"),
 }
 
+# name, channel count, "join" flag used by the SBC frame length formula
 SBC_CHANNEL_MODE = {
-    0x08: "Mono",
-    0x04: "Dual Channel",
-    0x02: "Stereo",
-    0x01: "Joint Stereo",
+    0x08: ("Mono", 1, 0),
+    0x04: ("Dual Channel", 2, 0),
+    0x02: ("Stereo", 2, 0),
+    0x01: ("Joint Stereo", 2, 1),
 }
 
 SBC_BLOCK_LENGTH = {
@@ -54,6 +56,8 @@ class SBCConfig:
     frequency: int
     frequency_str: str
     channel_mode: str
+    channels: int
+    join: int
     block_length: int
     subbands: int
     allocation: str
@@ -61,14 +65,17 @@ class SBCConfig:
     max_bitpool: int
 
     def __str__(self) -> str:
+        # In Dual Channel mode the bitpool applies per channel, in stereo modes
+        # it covers both channels, so spell that out to avoid confusion.
+        scope = " (per channel)" if self.channel_mode == "Dual Channel" else ""
         return (
             f"  Sample Rate:    {self.frequency_str}\n"
             f"  Channel Mode:   {self.channel_mode}\n"
             f"  Block Length:   {self.block_length}\n"
             f"  Subbands:       {self.subbands}\n"
             f"  Allocation:     {self.allocation}\n"
-            f"  Min Bitpool:    {self.min_bitpool}\n"
-            f"  Max Bitpool:    {self.max_bitpool}"
+            f"  Min Bitpool:    {self.min_bitpool}{scope}\n"
+            f"  Max Bitpool:    {self.max_bitpool}{scope}"
         )
 
 
@@ -91,7 +98,9 @@ def decode_sbc_config(config_bytes: list[int]) -> SBCConfig | None:
     chan_bits = byte0 & 0x0F
 
     freq, freq_str = SBC_FREQ.get(freq_bits, (0, f"Unknown (0x{freq_bits:02x})"))
-    channel_mode = SBC_CHANNEL_MODE.get(chan_bits, f"Unknown (0x{chan_bits:02x})")
+    channel_mode, channels, join = SBC_CHANNEL_MODE.get(
+        chan_bits, (f"Unknown (0x{chan_bits:02x})", 0, 0)
+    )
 
     # Byte 1: Block Length (bits 7-4) + Subbands (bits 3-2) + Allocation (bits 1-0)
     block_bits = byte1 & 0xF0
@@ -106,6 +115,8 @@ def decode_sbc_config(config_bytes: list[int]) -> SBCConfig | None:
         frequency=freq,
         frequency_str=freq_str,
         channel_mode=channel_mode,
+        channels=channels,
+        join=join,
         block_length=block_length,
         subbands=subbands,
         allocation=allocation,
@@ -114,13 +125,45 @@ def decode_sbc_config(config_bytes: list[int]) -> SBCConfig | None:
     )
 
 
-def estimate_bitrate(config: SBCConfig) -> int:
-    """Estimate SBC bitrate in kbps from configuration"""
-    # Approximate formula: bitrate ≈ 8 * bitpool * sample_rate / (subbands * blocks)
-    if config.subbands == 0 or config.block_length == 0:
+def sbc_frame_length(config: SBCConfig, bitpool: int) -> int:
+    """SBC frame length in bytes (A2DP spec v1.3 / SBC spec, section 12.9)
+
+    Mono and Dual Channel:
+        4 + (4 * subbands * channels) / 8 + ceil(blocks * channels * bitpool / 8)
+    Stereo and Joint Stereo:
+        4 + (4 * subbands * channels) / 8 + ceil((join * subbands + blocks * bitpool) / 8)
+
+    Note the asymmetry: for mono/dual channel the bitpool applies per channel,
+    for stereo/joint stereo it covers both channels.
+    """
+    header = 4 + (4 * config.subbands * config.channels) // 8
+
+    if config.channel_mode in ("Mono", "Dual Channel"):
+        payload = math.ceil(config.block_length * config.channels * bitpool / 8)
+    else:
+        payload = math.ceil(
+            (config.join * config.subbands + config.block_length * bitpool) / 8
+        )
+
+    return header + payload
+
+
+def estimate_bitrate(config: SBCConfig, bitpool: int | None = None) -> int:
+    """SBC bitrate in kbps for the given bitpool (defaults to max_bitpool)
+
+    bitrate = 8 * frame_length * sample_rate / (subbands * blocks)
+    """
+    if config.subbands == 0 or config.block_length == 0 or config.frequency == 0:
         return 0
+    if config.channels == 0:
+        return 0
+
+    if bitpool is None:
+        bitpool = config.max_bitpool
+
+    frame_length = sbc_frame_length(config, bitpool)
     frame_samples = config.subbands * config.block_length
-    return (8 * config.max_bitpool * config.frequency) // (frame_samples * 1000)
+    return round(8 * frame_length * config.frequency / frame_samples / 1000)
 
 
 def run_cmd(cmd: list[str]) -> str | None:
@@ -282,7 +325,9 @@ def format_device_info(device: dict, nodes: list[dict]) -> str:
                 bitrate = estimate_bitrate(sbc_config)
                 lines.append(f"\nSBC Configuration (negotiated):")
                 lines.append(str(sbc_config))
-                lines.append(f"  Est. Bitrate:   ~{bitrate} kbps")
+                # The encoder may drop below max_bitpool under RF congestion,
+                # so this is the ceiling rather than a live measurement.
+                lines.append(f"  Bitrate:        {bitrate} kbps (at max bitpool)")
 
     # Available profiles
     profiles = get_device_profiles(device)
