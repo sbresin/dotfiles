@@ -68,6 +68,12 @@ in
       alsa.enable = true;
       wireplumber = {
         enable = true;
+        # The bluez5 SPA plugins (including the SBC codec that negotiates
+        # bitpool) are loaded by wireplumber, not by the pipewire daemon.
+        # wireplumber resolves them from the pipewire it was built against, so
+        # without this override it loads the unpatched plugins and silently
+        # ignores bluez5.a2dp.sbc-xq.bitpool.* below.
+        package = pkgs.wireplumber.override { pipewire = pkgs.sebe.pipewire-sbc-xq; };
         configPackages = [
           (pkgs.writeTextDir "share/wireplumber/wireplumber.conf.d/10-bluez.conf" ''
             monitor.bluez.properties = {
