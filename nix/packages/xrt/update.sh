@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update XRT and xrt-plugin-amdxdna (they share the same version tag)
+# Update XRT from Xilinx/XRT tags
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -14,13 +14,7 @@ if [[ "$latest" == "$current" ]]; then
 fi
 
 echo "xrt: $current -> $latest"
-
-# Update XRT
 sed -i "s|version = \"$current\"|version = \"$latest\"|" nix/packages/xrt/package.nix
 nix-update xrt --flake --override-filename nix/packages/xrt/package.nix --version=skip
 
-# Update xrt-plugin-amdxdna (same version tag from amd/xdna-driver)
-sed -i "s|version = \"$current\"|version = \"$latest\"|" nix/packages/xrt-plugin-amdxdna/package.nix
-nix-update xrt-plugin-amdxdna --flake --override-filename nix/packages/xrt-plugin-amdxdna/package.nix --version=skip
-
-echo "xrt + xrt-plugin-amdxdna updated to $latest"
+echo "xrt updated to $latest"

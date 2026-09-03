@@ -25,10 +25,12 @@ in
     es-de = pkg ../../packages/es-de;
     fastflowlm = pkgFull ../../packages/fastflowlm;
     export-ble-infos = pkg ../../packages/export-ble-infos;
-    forge-zsh-plugin = final.callPackage ../../packages/forgecode { pkgs = final; inherit inputs; };
+    forge-zsh-plugin = final.callPackage ../../packages/forgecode {
+      pkgs = final;
+      inherit inputs;
+    };
     friidump = pkg ../../packages/friidump;
     gnome-control-center-patched = pkg ../../packages/gnome-control-center-patched;
-    hunk-patched = pkgFull ../../packages/hunk-patched;
     hyprpaper-random = pkg ../../packages/hyprpaper-random;
     joycond = pkg ../../packages/joycond;
     neovim-patched = pkgFull ../../packages/neovim-patched;
@@ -41,7 +43,6 @@ in
     sf-cli = pkg ../../packages/sf-cli;
     threedstool = pkg ../../packages/threedstool;
     vial-udev-rules = pkg ../../packages/vial-udev-rules;
-    wezterm = pkgFull ../../packages/wezterm;
     workspace-mcp = pkgFull ../../packages/workspace-mcp;
     xonsh = pkgFull ../../packages/xonsh;
     xrt = pkgFull ../../packages/xrt;

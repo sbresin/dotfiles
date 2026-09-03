@@ -20,12 +20,12 @@ sed -i "s|version = \"$current\"|version = \"$latest\"|" nix/packages/fastflowlm
 nix-update fastflowlm --flake --override-filename nix/packages/fastflowlm/package.nix --version=skip
 
 # Regenerate Cargo.lock from new source
-src=$(nix eval --raw ".#fastflowlm.src" 2>/dev/null)
+src=$(nix eval --raw ".#fastflowlm.src")
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 cp -r "$src/third_party/tokenizers-cpp/rust/"* "$tmpdir/"
 chmod -R u+w "$tmpdir"
-cargo generate-lockfile --manifest-path "$tmpdir/Cargo.toml" 2>/dev/null
+cargo generate-lockfile --manifest-path "$tmpdir/Cargo.toml"
 cp "$tmpdir/Cargo.lock" nix/packages/fastflowlm/Cargo.lock
 
 echo "fastflowlm updated to $latest (Cargo.lock regenerated)"

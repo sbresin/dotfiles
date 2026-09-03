@@ -23,7 +23,7 @@
   pybind11 ? python3.pkgs.pybind11,
 }:
 let
-  version = "2.21.75";
+  version = "2.25.0";
 in
 stdenv.mkDerivation {
   pname = "xrt";
@@ -33,7 +33,7 @@ stdenv.mkDerivation {
     owner = "Xilinx";
     repo = "XRT";
     tag = version;
-    hash = "sha256-sujiSRZuIelhvUew7yeCfApAmp/Pf2+F38KO9cxI2HE=";
+    hash = "sha256-Kc9MWiwF5iQG+5ZrfyDU0lG9O6ylTI/KH/XrFMqZq4E=";
     fetchSubmodules = true;
   };
 
@@ -42,42 +42,42 @@ stdenv.mkDerivation {
   ];
 
   postPatch = ''
-    # /etc/os-release doesn't exist in the nix sandbox
-    substituteInPlace src/CMake/nativeLnx.cmake \
-      --replace-fail '/etc/os-release' /dev/null \
-      --replace-fail '/etc/redhat-release' /dev/null
+        # /etc/os-release doesn't exist in the nix sandbox
+        substituteInPlace src/CMake/nativeLnx.cmake \
+          --replace-fail '/etc/os-release' /dev/null \
+          --replace-fail '/etc/redhat-release' /dev/null
 
-    # Provide a stub sys/sdt.h (systemtap not in nixpkgs)
-    mkdir -p sdt-stub/sys
-    cp ${./sdt-stub.h} sdt-stub/sys/sdt.h
+        # Provide a stub sys/sdt.h (systemtap not in nixpkgs)
+        mkdir -p sdt-stub/sys
+        cp ${./sdt-stub.h} sdt-stub/sys/sdt.h
 
-    # aiebu: strip upstream -static flags (we re-add them selectively below)
-    find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
-      -exec sed -i 's/-static//g' {} \;
+        # aiebu: strip upstream -static flags (we re-add them selectively below)
+        find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
+          -exec sed -i 's/-static//g' {} \;
 
-    # aiebu: remove dynamic-dependency checks (expect fully-static binaries)
-    find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
-      -exec sed -i '/_check_dynamic_deps/,/)/d' {} \;
+        # aiebu: remove dynamic-dependency checks (expect fully-static binaries)
+        find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
+          -exec sed -i '/_check_dynamic_deps/,/)/d' {} \;
 
-    # aiebu: remove spec doc target (tries to wget at install time)
-    find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
-      -exec sed -i '/add_subdirectory.*specification/d' {} \;
+        # aiebu: remove spec doc target (tries to wget at install time)
+        find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
+          -exec sed -i '/add_subdirectory.*specification/d' {} \;
 
-    # Redirect /etc/OpenCL install into $out
-    sed -i 's|/etc/OpenCL|''${CMAKE_INSTALL_PREFIX}/etc/OpenCL|g' src/CMake/icd.cmake
+        # Redirect /etc/OpenCL install into $out
+        sed -i 's|/etc/OpenCL|''${CMAKE_INSTALL_PREFIX}/etc/OpenCL|g' src/CMake/icd.cmake
 
-    # IFUNC workaround: the nix sandbox's dynamic linker conflicts with
-    # build-time generator executables (preemption, copy, aiebu-asm).
-    # Static-link them with explicit glibc.static so they bypass ld.so.
-    sed -i '/target_link_libraries(''${AIEBU_PREEMPTION_EXE} xaiengine)/a\
-target_link_options(''${AIEBU_PREEMPTION_EXE} PRIVATE -static "-L${glibc.static}/lib")' \
-      src/runtime_src/core/common/aiebu/lib/src/CMakeLists.txt
-    sed -i '/target_link_libraries(''${AIEBU_COPY_EXE} PRIVATE xaiengine aiebu_static)/a\
-target_link_options(''${AIEBU_COPY_EXE} PRIVATE -static "-L${glibc.static}/lib")' \
-      src/runtime_src/core/common/aiebu/lib/src/CMakeLists.txt
-    find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
-      -exec sed -i '/target_link_libraries(aiebu-asm PRIVATE aiebu_static)/a\
-target_link_options(aiebu-asm PRIVATE -static "-L${glibc.static}/lib")' {} \;
+        # IFUNC workaround: the nix sandbox's dynamic linker conflicts with
+        # build-time generator executables (preemption, copy, aiebu-asm).
+        # Static-link them with explicit glibc.static so they bypass ld.so.
+        sed -i '/target_link_libraries(''${AIEBU_PREEMPTION_EXE} xaiengine)/a\
+    target_link_options(''${AIEBU_PREEMPTION_EXE} PRIVATE -static "-L${glibc.static}/lib")' \
+          src/runtime_src/core/common/aiebu/lib/src/CMakeLists.txt
+        sed -i '/target_link_libraries(''${AIEBU_COPY_EXE} PRIVATE xaiengine aiebu_static)/a\
+    target_link_options(''${AIEBU_COPY_EXE} PRIVATE -static "-L${glibc.static}/lib")' \
+          src/runtime_src/core/common/aiebu/lib/src/CMakeLists.txt
+        find src/runtime_src/core/common/aiebu -name CMakeLists.txt \
+          -exec sed -i '/target_link_libraries(aiebu-asm PRIVATE aiebu_static)/a\
+    target_link_options(aiebu-asm PRIVATE -static "-L${glibc.static}/lib")' {} \;
   '';
 
   nativeBuildInputs = [
@@ -127,7 +127,6 @@ target_link_options(aiebu-asm PRIVATE -static "-L${glibc.static}/lib")' {} \;
 
     # Keep the XDNA driver plugin beside the XRT core libs so
     # upstream driver discovery works without extra path hacks.
-    ln -sf "${xrt-plugin-amdxdna}/lib/libxrt_driver_xdna.so.${version}" "$out/lib/libxrt_driver_xdna.so.${version}"
     ln -sf "${xrt-plugin-amdxdna}/lib/libxrt_driver_xdna.so.2" "$out/lib/libxrt_driver_xdna.so.2"
   '';
 
@@ -143,7 +142,10 @@ target_link_options(aiebu-asm PRIVATE -static "-L${glibc.static}/lib")' {} \;
   meta = with lib; {
     description = "Xilinx Runtime for AIE and FPGA based platforms";
     homepage = "https://xilinx.github.io/XRT/";
-    license = with licenses; [ asl20 gpl2Only ];
+    license = with licenses; [
+      asl20
+      gpl2Only
+    ];
     platforms = [ "x86_64-linux" ];
     mainProgram = "xrt-smi";
   };

@@ -5,6 +5,7 @@
   cmake,
   ninja,
   git,
+  pkg-config,
   boost,
   curl,
   ffmpeg,
@@ -21,7 +22,7 @@
   xrt-plugin-amdxdna,
 }:
 let
-  version = "0.9.45";
+  version = "1.0.4";
   cargoDeps = rustPlatform.importCargoLock {
     lockFile = ./Cargo.lock;
   };
@@ -34,7 +35,7 @@ stdenv.mkDerivation {
     owner = "FastFlowLM";
     repo = "FastFlowLM";
     tag = "v${version}";
-    hash = "sha256-VR2Var+tGPTwbuV1WE4eUqmb9RHnPkB3Z+2oQhGuplg=";
+    hash = "sha256-Cy40AwHzI2YTLQOkuh3rmwyFXQbWAf+ilCAnmwu5RPY=";
     fetchSubmodules = true;
   };
 
@@ -59,6 +60,7 @@ stdenv.mkDerivation {
     cmake
     ninja
     git
+    pkg-config
     cargo
     rustc
   ];
@@ -119,7 +121,10 @@ stdenv.mkDerivation {
   meta = with lib; {
     description = "Run LLMs on AMD Ryzen AI NPUs";
     homepage = "https://www.fastflowlm.com/";
-    license = with licenses; [ mit unfree ];
+    license = with licenses; [
+      mit
+      unfree
+    ];
     platforms = [ "x86_64-linux" ];
     mainProgram = "flm";
   };

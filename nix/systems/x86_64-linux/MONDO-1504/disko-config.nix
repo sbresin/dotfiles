@@ -24,7 +24,7 @@
                 type = "luks";
                 name = "crypted";
                 settings.allowDiscards = true;
-		settings.bypassWorkqueues = true;
+                settings.bypassWorkqueues = true;
                 # passwordFile = "/tmp/secret.key"; # interactive password entry
                 content = {
                   type = "btrfs";

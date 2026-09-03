@@ -57,8 +57,7 @@
   # use sched_ext
   services.scx = {
     enable = true;
-    scheduler = "scx_lavd";
-    extraArgs = [ "--autopilot" ];
+    scheduler = "scx_bpfland";
   };
 
   # SSD needs TRIM
@@ -179,8 +178,7 @@
       ghostty
       tmux
       zed-editor
-      # inputs.wezterm.packages.${system}.default
-      pkgs.sebe.wezterm
+      pkgs.wezterm
       # language support
       hunspell
       hunspellDicts.en_US

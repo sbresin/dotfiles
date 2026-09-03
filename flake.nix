@@ -5,12 +5,10 @@
     extra-trusted-public-keys = [
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
       "lantian:EeAUQ+W+6r7EtwnmYjeVwx5kOGEBpjlBfPlzGlTNvHc="
-      "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g="
     ];
     extra-substituters = [
       "https://nix-community.cachix.org"
       "https://attic.xuyh0120.win/lantian"
-      "https://cache.garnix.io"
     ];
   };
 
@@ -138,12 +136,18 @@
       # This avoids the expensive `import nixpkgs-unstable` inside the overlay,
       # where it would depend on `prev.config` and get entangled with the
       # fixed-point resolution. Benchmarked at 35% faster eval (77s → 50s).
+      # Temporary overrides for upstream-broken packages in nixpkgs-unstable.
+      # Plain binding (not self.overlays.*) so it does not re-enter the
+      # unstablePkgs fixed-point below.
+      unstableFixesOverlay = import ./nix/overlays/unstable-fixes;
+
       unstablePkgs = builtins.listToAttrs (
         map (system: {
           name = system;
           value = import inputs.nixpkgs-unstable {
             inherit system;
             config = mkNixpkgsConfig { inherit system; };
+            overlays = [ unstableFixesOverlay ];
           };
         }) (systems ++ [ "x86_64-darwin" ])
       );
@@ -215,6 +219,7 @@
     {
       overlays = {
         unstable = import ./nix/overlays/unstable { inherit inputs unstablePkgs; };
+        unstable-fixes = unstableFixesOverlay;
         lix = import ./nix/overlays/lix;
         sebe-packages = import ./nix/overlays/sebe-packages { inherit inputs; };
         cachyos = inputs.nix-cachyos-kernel.overlays.pinned;

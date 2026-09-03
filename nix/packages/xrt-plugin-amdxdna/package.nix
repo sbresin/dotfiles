@@ -105,7 +105,10 @@ stdenv.mkDerivation {
   meta = with lib; {
     description = "AMD XDNA driver plugin for XRT";
     homepage = "https://github.com/amd/xdna-driver";
-    license = with licenses; [ asl20 unfree ];
+    license = with licenses; [
+      asl20
+      unfree
+    ];
     platforms = [ "x86_64-linux" ];
   };
 }

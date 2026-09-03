@@ -25,11 +25,6 @@ update-flake-cached +PACKAGES:
 
 # ── Package Updates ──────────────────────────────────────────────────
 
-# snowfall-lib puts nix sources in a separate store path, so nix-update
-# can't locate the file to patch. --override-filename fixes this.
-# format: "attr:relative/path/to/file.nix"
-_nix_update_pkgs := "chrome-devtools-mcp:nix/packages/chrome-devtools-mcp/package.nix docs-mcp-server:nix/packages/docs-mcp-server/package.nix rusty-psn:nix/packages/rusty-psn/default.nix oclif:nix/packages/oclif/default.nix razer-cli:nix/packages/razer-cli/default.nix es-de:nix/packages/es-de/default.nix apple-emoji-linux:nix/packages/apple-emoji-linux/default.nix"
-
 # update a single package via nix-update (pass extra args after name)
 [no-exit-message]
 update-pkg PKG *ARGS:
@@ -39,17 +34,21 @@ update-pkg PKG *ARGS:
 	[[ -f "nix/packages/{{PKG}}/package.nix" ]] && file="nix/packages/{{PKG}}/package.nix"
 	nix-update "{{PKG}}" --flake --override-filename "$file" {{ARGS}}
 
-# update opencode (custom script)
+# update opencode (needs -s to also refresh the node_modules FOD hash)
 update-opencode:
-	./nix/packages/opencode/update.sh
+	just update-pkg opencode -s node_modules
 
 # update sf-cli (custom script)
 update-sf-cli:
 	./nix/packages/sf-cli/update.sh
 
-# update xrt + xrt-plugin-amdxdna (custom script)
+# update xrt (custom script)
 update-xrt:
 	./nix/packages/xrt/update.sh
+
+# update xrt-plugin-amdxdna (custom script)
+update-xrt-plugin-amdxdna:
+	./nix/packages/xrt-plugin-amdxdna/update.sh
 
 # update fastflowlm (custom script)
 update-fastflowlm:
@@ -58,95 +57,12 @@ update-fastflowlm:
 # update all packages that support nix-update
 [no-exit-message]
 update-nix-update-pkgs:
-	#!/usr/bin/env bash
-	set -uo pipefail
-	failed=()
-	succeeded=()
-	skipped=()
-	for entry in {{_nix_update_pkgs}}; do
-	    pkg="${entry%%:*}"
-	    file="${entry#*:}"
-	    echo "── updating $pkg ──"
-	    if output=$(nix-update "$pkg" --flake --override-filename "$file" 2>&1); then
-	        if echo "$output" | grep -q "No changes\|No update\|skipping"; then
-	            skipped+=("$pkg")
-	            echo "  skipped (up to date)"
-	        else
-	            succeeded+=("$pkg")
-	            echo "  updated"
-	        fi
-	    else
-	        failed+=("$pkg")
-	        echo "  FAILED"
-	        echo "$output" | tail -5 | sed 's/^/    /'
-	    fi
-	    echo
-	done
-	echo "══════════════════════════════════════"
-	echo " results"
-	echo "══════════════════════════════════════"
-	[[ ${#succeeded[@]} -gt 0 ]] && echo " updated:    ${succeeded[*]}"
-	[[ ${#skipped[@]}   -gt 0 ]] && echo " up to date: ${skipped[*]}"
-	[[ ${#failed[@]}    -gt 0 ]] && echo " failed:     ${failed[*]}"
-	echo "══════════════════════════════════════"
-	[[ ${#failed[@]} -gt 0 ]] && exit 1 || exit 0
+	./nix/scripts/update-packages.sh nix-update
 
 # update ALL packages (nix-update + custom scripts)
 [no-exit-message]
 update-packages:
-	#!/usr/bin/env bash
-	set -uo pipefail
-	failed=()
-	succeeded=()
-	skipped=()
-	# ── custom update scripts ──
-	for entry in "opencode:./nix/packages/opencode/update.sh" "sf-cli:./nix/packages/sf-cli/update.sh" "xrt:./nix/packages/xrt/update.sh" "fastflowlm:./nix/packages/fastflowlm/update.sh"; do
-	    pkg="${entry%%:*}"
-	    script="${entry#*:}"
-	    echo "── updating $pkg (custom) ──"
-	    if output=$("$script" 2>&1); then
-	        if echo "$output" | grep -qi "already up to date"; then
-	            skipped+=("$pkg")
-	            echo "  skipped (up to date)"
-	        else
-	            succeeded+=("$pkg")
-	            echo "$output" | tail -1 | sed 's/^/  /'
-	        fi
-	    else
-	        failed+=("$pkg")
-	        echo "  FAILED"
-	        echo "$output" | tail -5 | sed 's/^/    /'
-	    fi
-	    echo
-	done
-	# ── nix-update packages ──
-	for entry in {{_nix_update_pkgs}}; do
-	    pkg="${entry%%:*}"
-	    file="${entry#*:}"
-	    echo "── updating $pkg ──"
-	    if output=$(nix-update "$pkg" --flake --override-filename "$file" 2>&1); then
-	        if echo "$output" | grep -q "No changes\|No update\|skipping"; then
-	            skipped+=("$pkg")
-	            echo "  skipped (up to date)"
-	        else
-	            succeeded+=("$pkg")
-	            echo "  updated"
-	        fi
-	    else
-	        failed+=("$pkg")
-	        echo "  FAILED"
-	        echo "$output" | tail -5 | sed 's/^/    /'
-	    fi
-	    echo
-	done
-	echo "══════════════════════════════════════"
-	echo " results"
-	echo "══════════════════════════════════════"
-	[[ ${#succeeded[@]} -gt 0 ]] && echo " updated:    ${succeeded[*]}"
-	[[ ${#skipped[@]}   -gt 0 ]] && echo " up to date: ${skipped[*]}"
-	[[ ${#failed[@]}    -gt 0 ]] && echo " failed:     ${failed[*]}"
-	echo "══════════════════════════════════════"
-	[[ ${#failed[@]} -gt 0 ]] && exit 1 || exit 0
+	./nix/scripts/update-packages.sh all
 
 # ── Build & Deploy ───────────────────────────────────────────────────
 

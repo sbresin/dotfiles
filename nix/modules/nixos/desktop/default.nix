@@ -126,8 +126,6 @@ in
       package = pkgs.unstable.xwayland;
     };
 
-
-
     # fix localctl xkb layout listing
     services.xserver.exportConfiguration = true;
 

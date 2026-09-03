@@ -16,6 +16,42 @@ let
   # which breaks when packages are updated and old paths are garbage collected.
   # This removes that patch to restore upstream behavior (PATH-based resolution).
   # See: https://github.com/pre-commit/pre-commit/issues/2497
+  # Override hunk to 0.19.0 (nixpkgs unstable has 0.18.0)
+  hunk =
+    let
+      version = "0.19.0";
+      src = pkgs.fetchFromGitHub {
+        owner = "modem-dev";
+        repo = "hunk";
+        tag = "v${version}";
+        hash = "sha256-PWblqDS86PaSl5ToFawCNGTxmrWcmoBAfq8R5lMDbyk=";
+      };
+      node_modules = pkgs.unstable.hunk.node_modules.overrideAttrs {
+        inherit version src;
+        outputHash = "sha256-Ixsv2wXb39kSRck9ZbjJjRlzn4KS2fkfl3v4MEeD7cE=";
+      };
+    in
+    pkgs.unstable.hunk.overrideAttrs (oldAttrs: {
+      inherit version src;
+      patches = [ ./apex-extensions.patch ];
+      # The postPatch from nixpkgs is for 0.18.0 and doesn't apply to 0.19.0
+      postPatch = "";
+      # Use our updated node_modules
+      configurePhase = ''
+        runHook preConfigure
+        cp -R ${node_modules}/. .
+        chmod -R u+w node_modules
+        find packages -type d -name node_modules -exec chmod -R u+w {} \;
+        runHook postConfigure
+      '';
+      # Skip the skill path test since we removed the postPatch
+      installCheckPhase = ''
+        runHook preInstallCheck
+        $out/bin/hunk --version | grep -F ${version}
+        runHook postInstallCheck
+      '';
+    });
+
   pre-commit-fixed = pkgs.unstable.pre-commit.overrideAttrs (oldAttrs: {
     patches = builtins.filter (p: baseNameOf (toString p) != "hook-tmpl.patch") (
       oldAttrs.patches or [ ]
@@ -479,7 +515,7 @@ in
       glow
       go-grip
       httpie
-      pkgs.sebe.hunk-patched
+      hunk
       jq
       openssl
       xxd

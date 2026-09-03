@@ -60,6 +60,13 @@ in
       # "vm.laptop_mode" = 5;
     };
 
+    # Disable wakeup on Realtek RTL8156 2.5GbE USB adapter to prevent spurious
+    # wake events from dock LAN port during suspend (network broadcasts, link
+    # state changes, etc.)
+    services.udev.extraRules = ''
+      ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="8156", ATTR{power/wakeup}="disabled"
+    '';
+
     environment.systemPackages = with pkgs; [
       # s0ix debugging
       bc
