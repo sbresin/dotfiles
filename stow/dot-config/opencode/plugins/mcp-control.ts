@@ -21,12 +21,16 @@ import { type Plugin, tool } from "@opencode-ai/plugin"
 // the marginals are additive with no interaction term, checked two ways for
 // playwright and nixos.
 //
-// Do NOT trust `opencode-context-audit` for these numbers. Its snapshot never
-// sees MCP tools at all (the `tool.definition` hook does not fire for them), and
-// it stores built-in `parameters` as Effect Schema AST rather than the wire JSON
-// Schema, so count_tokens rejects every tool with `input_schema: type: Field
-// required` and it silently falls back to bytes/3.4. The previous numbers here
-// came from that pipeline and were low by 8-133%.
+// `opencode-context-audit` now reads the real request body (plugins/
+// wire-capture.ts) and sees MCP tool schemas directly, so it can break a server
+// down tool by tool rather than only giving a total. The measurements above
+// remain the authority for the *total*, because they are what the API billed;
+// use the audit to find out which tools inside a server are expensive.
+//
+// The warning that used to live here applied to the previous hook-based audit,
+// which reconstructed the payload from `tool.definition`. It never saw MCP tools
+// at all and stored built-in parameters as Effect Schema AST instead of wire
+// JSON Schema, so count_tokens rejected them and it fell back to bytes/3.4.
 //
 // So the heavy ones are marked `enabled: false` in opencode.jsonc and turned on
 // only when needed. This is safe because `MCP.connect(name)` in opencode
