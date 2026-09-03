@@ -1,50 +1,79 @@
 #!/run/current-system/sw/bin/bash
+#
+# Decide whether the internal panel should be on or off and apply it.
+#
+# Invoked on Hyprland startup, on lid switch events and on external monitor
+# hotplug (see monitor_listener.sh).
+#
+# Hard invariant: this script must never leave the session with zero enabled
+# outputs. Disabling the only output produces a black screen with a live
+# compositor and no way back except a VT switch, so every uncertain path here
+# resolves to "enable".
+
+set -uo pipefail
 
 # --- Configuration ---
 INTERNAL_MONITOR="eDP-1"
+LID_STATE_FILE="/proc/acpi/button/lid/LID0/state"
 
-# --- Check States ---
+# Set by internal_toggle.sh when the user turns the panel off by hand. Lives in
+# the runtime dir so it never survives a reboot.
+STATE_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr"
+MANUAL_DISABLE_FLAG="$STATE_DIR/internal-monitor-manually-disabled"
 
-# 1. Check Lid State
-# grep -q is silent; returns 0 if match found (Open), 1 otherwise (Closed)
-if grep -q "open" /proc/acpi/button/lid/LID0/state; then
-	LID_OPEN=true
-else
+log() { echo "monitor_toggle: $*"; }
+
+enable_internal() {
+	hyprctl eval "hl.monitor({ output = '$INTERNAL_MONITOR', mode = 'preferred', position = 'auto', scale = 'auto', disabled = false })" >/dev/null
+	log "internal monitor enabled ($1)"
+}
+
+disable_internal() {
+	hyprctl eval "hl.monitor({ output = '$INTERNAL_MONITOR', disabled = true })" >/dev/null
+	log "internal monitor disabled ($1)"
+}
+
+# --- Gather state ---
+
+# Lid. Unreadable or unexpected content is treated as open: refusing to enable
+# the panel because we could not read a sysfs file is not a good trade.
+LID_OPEN=true
+if [[ -r "$LID_STATE_FILE" ]] && ! grep -q "open" "$LID_STATE_FILE"; then
 	LID_OPEN=false
 fi
 
-# 2. Check External Monitor
-# Any monitor that is not the internal eDP panel counts as external.
-# This catches DP-*, HDMI-*, etc.
-EXTERNAL_PRESENT=false
-while IFS= read -r line; do
-	if [[ "$line" =~ ^Monitor\ (.+)\ \(ID ]]; then
-		[[ "${BASH_REMATCH[1]}" != "$INTERNAL_MONITOR" ]] && EXTERNAL_PRESENT=true && break
-	fi
-done < <(hyprctl monitors)
+# Monitors. 'monitors all' reports connected outputs including disabled ones;
+# outputs with nothing plugged in are absent entirely.
+MONITORS_JSON="$(hyprctl monitors all -j 2>/dev/null)" || MONITORS_JSON=""
 
-# --- Logic Implementation ---
-
-# Rule 2: External screen is NOT there -> ALWAYS enable internal
-if [ "$EXTERNAL_PRESENT" = false ]; then
-	TARGET="enable"
-
-# Rule 1: External screen is there, lid open -> Enable internal
-elif [ "$LID_OPEN" = true ]; then
-	TARGET="enable"
-
-# Rule 3: External screen is there, lid closed -> Disable internal
-else
-	TARGET="disable"
+if ! command -v jq >/dev/null 2>&1 ||
+	! jq -e 'type == "array" and length > 0' <<<"$MONITORS_JSON" >/dev/null 2>&1; then
+	# We cannot see the monitor layout, so we cannot prove that disabling the
+	# panel is safe. Enable and bail out.
+	enable_internal "monitor state unavailable"
+	exit 0
 fi
 
-# --- Apply Changes ---
+# An external monitor that is connected but disabled cannot take over as the
+# only output, so count enabled externals, not merely present ones.
+EXTERNAL_ENABLED="$(
+	jq --arg internal "$INTERNAL_MONITOR" \
+		'[.[] | select(.name != $internal and .disabled == false)] | length' \
+		<<<"$MONITORS_JSON"
+)"
 
-if [ "$TARGET" = "enable" ]; then
-	# Only apply if not already enabled (optional optimization, but hyprctl is fast)
-	hyprctl eval "hl.monitor({ output = '$INTERNAL_MONITOR', mode = 'preferred', position = 'auto', scale = 'auto', disabled = false })"
-	echo "Enabling Internal Monitor" # Debug
+# --- Decide ---
+
+if [[ "$EXTERNAL_ENABLED" -eq 0 ]]; then
+	# The internal panel is the only thing that can display anything. This
+	# outranks a manual disable, otherwise unplugging an external monitor
+	# would black out the machine.
+	rm -f "$MANUAL_DISABLE_FLAG"
+	enable_internal "no enabled external monitor"
+elif [[ -e "$MANUAL_DISABLE_FLAG" ]]; then
+	disable_internal "manually disabled by user"
+elif [[ "$LID_OPEN" == false ]]; then
+	disable_internal "lid closed with external monitor"
 else
-	hyprctl eval "hl.monitor({ output = '$INTERNAL_MONITOR', disabled = true })"
-	echo "Disabling Internal Monitor" # Debug
+	enable_internal "lid open"
 fi

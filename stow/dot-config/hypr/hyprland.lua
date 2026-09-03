@@ -18,18 +18,23 @@
 -- ====  MONITORS  ====
 -- ====================
 -- See https://wiki.hypr.land/Configuring/Basics/Monitors/
--- ASUS ProArt PA279CRV - 4K with 10-bit, wide color gamut, VRR
+-- Dell U2725QE - 4K with 10-bit, wide color gamut, VRR
 hl.monitor({
-    output = "desc:ASUSTek COMPUTER INC PA279CRV T9LMSB015299",
-    mode = "3840x2160@60",
+    output = "desc:Dell Inc. DELL U2725QE 2RGWPF4",
+    mode = "3840x2160@120",
     position = "0x0",
     scale = "auto",
     bitdepth = 10,
-    cm = "wide",
+    cm = "edid",
     vrr = 1
 })
 
--- Fallback for other monitors
+-- Internal display is left to the fallback rule below so it is always enabled
+-- at startup. Disabling it here would leave zero enabled outputs whenever no
+-- external monitor is attached, i.e. a black screen on boot.
+-- Enable/disable is controlled via SUPER+D keybind and lid switch bindings.
+
+-- Fallback for other/unknown monitors
 hl.monitor({output = "", mode = "preferred", position = "auto", scale = "auto"})
 
 -- ====================
@@ -298,6 +303,14 @@ hl.config({
 
 hl.config({binds = {workspace_back_and_forth = true}})
 
+-- ==================
+-- ====  CURSOR  ====
+-- ==================
+
+-- See https://wiki.hypr.land/Configuring/Basics/Variables/#cursor
+-- Hide the cursor when typing; it reappears when the mouse is moved.
+hl.config({cursor = {hide_on_key_press = true}})
+
 -- =================
 -- ====  INPUT  ====
 -- =================
@@ -402,39 +415,12 @@ hl.bind("switch:off:Lid Switch",
         hl.dsp.exec_cmd("~/.config/hypr/scripts/monitor_toggle.sh"),
         {locked = true})
 
--- Toggle internal display (only enable if lid is open)
-hl.bind(mainMod .. " + D", function()
-    local handle = io.popen("hyprctl monitors all -j")
-    local result = handle:read("*a")
-    handle:close()
-
-    -- Check if eDP-1 is currently disabled
-    local disabled = result:match('"name":%s*"eDP%-1".-"disabled":%s*true')
-
-    if disabled then
-        -- Only enable if lid is open
-        local lid = io.open("/proc/acpi/button/lid/LID0/state", "r")
-        local state = lid:read("*a")
-        lid:close()
-
-        if state:match("open") then
-            hl.monitor({
-                output = "eDP-1",
-                mode = "preferred",
-                position = "auto",
-                scale = "auto",
-                disabled = false
-            })
-            hl.dispatch(hl.dsp.dpms("on"))
-            hl.exec_cmd("notify-send -t 2000 'Display' 'Internal screen enabled'")
-        else
-            hl.exec_cmd("notify-send -t 2000 'Display' 'Cannot enable: lid is closed'")
-        end
-    else
-        hl.monitor({ output = "eDP-1", disabled = true })
-        hl.exec_cmd("notify-send -t 2000 'Display' 'Internal screen disabled'")
-    end
-end, {locked = true})
+-- Toggle internal display. The script records the manual intent and refuses to
+-- disable the panel when it is the only output, so this can't black out the
+-- session. It reports the resulting state via notify-send.
+hl.bind(mainMod .. " + D",
+        hl.dsp.exec_cmd("~/.config/hypr/scripts/internal_toggle.sh"),
+        {locked = true})
 
 -- ---- Emergency Display Binds ----
 
@@ -451,7 +437,9 @@ hl.bind(mainMod .. " + SHIFT + D", function()
         disabled = false
     })
     hl.dispatch(hl.dsp.dpms("on"))
-    hl.exec_cmd("~/.config/hypr/scripts/monitor_toggle.sh")
+    -- 'on' also clears any manual-off intent, otherwise the next lid or
+    -- hotplug event would switch the panel straight back off.
+    hl.exec_cmd("~/.config/hypr/scripts/internal_toggle.sh on")
 end, {locked = true})
 
 -- Emergency: rebind UCSI driver + reprobe DRM connectors (for stuck USB-C DP Alt Mode after suspend)
@@ -460,8 +448,6 @@ hl.bind(mainMod .. " + SHIFT + M", function()
     hl.exec_cmd("~/.config/hypr/scripts/freeze_debug.sh M-emergency")
     hl.exec_cmd("systemctl start drm-reprobe-rescue.service")
 end, {locked = true})
-
-
 
 -- ---- Media Keys ----
 
@@ -510,9 +496,10 @@ hl.bind("code:165", hl.dsp.exec_cmd("playerctl previous"), {locked = true})
 
 -- ---- Screenshots ----
 
-hl.bind(mainMod .. " + P", hl.dsp.exec_cmd("hyprcap shot window -c -n -z"))
-hl.bind("Print", hl.dsp.exec_cmd("hyprcap shot monitor:active -c -n -z"))
-hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("hyprcap shot region -c -n -z"))
+hl.bind(mainMod .. " + P", hl.dsp.exec_cmd("hyprcap shot window -c -n -z -w"))
+hl.bind("Print", hl.dsp.exec_cmd("hyprcap shot monitor:active -c -n -z -w"))
+hl.bind(mainMod .. " + SHIFT + P",
+        hl.dsp.exec_cmd("hyprcap shot region -c -n -z -w"))
 
 -- ---- Debug ----
 
