@@ -19,9 +19,17 @@ Then summarise:
    save. Prefer changes that remove whole categories (a disabled MCP server, a
    pruned skill directory) over shaving individual descriptions.
 
-Useful flags: `--detail` lists every tool, `--top N` changes how many per group,
-`--offline` skips the count_tokens API and uses calibrated ratios, `--json` emits
-machine-readable output, `--file` audits a specific snapshot from
-`~/.local/share/opencode/context-audit/`.
+The report has three sections. `SYSTEM PROMPT` and `TOOL SCHEMAS` are the fixed
+cost you pay on every request. `MESSAGES` is the conversation, and it separates
+real content from per-request injections — the superpowers preamble, the
+plan-mode reminder, and opencode re-injecting AGENTS.md as a `<system-reminder>`
+on read results. An injection that recurs is worth far more attention than its
+single-occurrence cost suggests.
+
+Useful flags: `--first-request` reports the session's first request, which is
+pure startup overhead with no accumulated transcript; `--detail` lists every
+tool; `--top N` changes how many per group; `--offline` skips the count_tokens
+API and uses calibrated ratios; `--json` emits machine-readable output; `--file`
+audits a specific capture from `~/.local/share/opencode/context-audit/wire/`.
 
 Do not edit any configuration as part of this command — report only.
