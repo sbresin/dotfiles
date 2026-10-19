@@ -49,6 +49,8 @@ FAIL_CHECK_STATES = {"FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCEL
 PENDING_CHECK_STATES = {"IN_PROGRESS", "QUEUED", "PENDING", "REQUESTED", "WAITING"}
 STATEFUL_REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 PATCH_RANK = {"major": 0, "minor": 1, "patch": 2, "unknown": 3}
+CHECK_RANK = {"failed": 0, "pending": 1, "ok": 2}
+SORT_MODES = ("package", "severity", "checks", "repo")
 
 DEPENDABOT_BUMP_RE = re.compile(
     r"(?i)\bbump (?P<package>.+?) from (?P<source>\S+) to (?P<target>\S+)"
@@ -68,6 +70,7 @@ ICON_TREE_LAST = "└"
 ICON_CHECKBOX_OFF = "󰄱"
 ICON_CHECKBOX_PARTIAL = "󰄴"
 ICON_CHECKBOX_ON = "󰄵"
+ICON_CHECKBOX_WAITING = "󰡖"
 
 ICON_CHECK_OK = "󰄬"
 ICON_CHECK_PENDING = "󱋩"
@@ -156,6 +159,11 @@ class PullRequest:
             return f"-> {self.target_version}"
         return self.title
 
+    @property
+    def is_waiting(self) -> bool:
+        """PR is approved/auto-merge but blocked — needs manual intervention."""
+        return (self.approved_by_viewer or self.auto_merge_enabled) and self.merge_state_status != "CLEAN"
+
 
 @dataclass
 class Group:
@@ -199,6 +207,14 @@ class Group:
         parts.append(f"[{self.patch_type}]")
         parts.append(f"({len(self.prs)} PRs)")
         return " ".join(parts)
+
+    @property
+    def all_waiting(self) -> bool:
+        return all(pr.is_waiting for pr in self.prs)
+
+    @property
+    def any_waiting(self) -> bool:
+        return any(pr.is_waiting for pr in self.prs)
 
 
 @dataclass
@@ -383,7 +399,7 @@ def gh_username() -> str:
     return run_gh_text(["api", "user", "--jq", ".login"], timeout=15)
 
 
-def search_prs(limit: int, review_requested: bool) -> list[dict[str, Any]]:
+def search_prs(limit: int, review_requested: bool, team: Optional[str] = None) -> list[dict[str, Any]]:
     args = [
         "search",
         "prs",
@@ -395,18 +411,23 @@ def search_prs(limit: int, review_requested: bool) -> list[dict[str, Any]]:
         "title,author,repository,number,url",
     ]
     if review_requested:
-        args.append("--review-requested=@me")
+        if team:
+            args.append(f"--review-requested=thermondo/{team}")
+        else:
+            args.append("--review-requested=@me")
     else:
+        # reviewed-by always uses @me to find PRs the current user has reviewed
         args.append("--reviewed-by=@me")
     data = run_gh_json(args, timeout=SEARCH_TIMEOUT)
     return data if isinstance(data, list) else []
 
 
-def fetch_candidates(limit: int) -> list[dict[str, Any]]:
+def fetch_candidates(limit: int, team: Optional[str] = None) -> list[dict[str, Any]]:
     merged: dict[tuple[str, int], dict[str, Any]] = {}
     with ThreadPoolExecutor(max_workers=2) as pool:
-        requested_future = pool.submit(search_prs, limit, True)
-        reviewed_future = pool.submit(search_prs, limit, False)
+        requested_future = pool.submit(search_prs, limit, True, team)
+        # reviewed-by search always uses @me (no team parameter)
+        reviewed_future = pool.submit(search_prs, limit, False, None)
         requested = requested_future.result()
         reviewed = reviewed_future.result()
 
@@ -498,8 +519,8 @@ def fetch_pr_details(candidate: dict[str, Any], username: str) -> Optional[PullR
     )
 
 
-def load_pull_requests(limit: int, workers: int, username: str) -> tuple[list[PullRequest], list[str]]:
-    candidates = fetch_candidates(limit)
+def load_pull_requests(limit: int, workers: int, username: str, team: Optional[str] = None) -> tuple[list[PullRequest], list[str]]:
+    candidates = fetch_candidates(limit, team)
     warnings: list[str] = []
     if not candidates:
         return [], warnings
@@ -571,6 +592,35 @@ def build_entries(prs: list[PullRequest]) -> list[Group | PullRequest]:
     return entries
 
 
+def flatten_entries(entries: list[Group | PullRequest]) -> list[PullRequest]:
+    prs: list[PullRequest] = []
+    for entry in entries:
+        if isinstance(entry, Group):
+            prs.extend(entry.prs)
+        else:
+            prs.append(entry)
+    return prs
+
+
+def sort_pull_requests(prs: list[PullRequest], sort_mode: str) -> list[PullRequest]:
+    if sort_mode == "severity":
+        return sorted(prs, key=lambda pr: (PATCH_RANK.get(pr.patch_type, 99), pr.package_key, pr.repo, pr.number))
+    if sort_mode == "checks":
+        return sorted(
+            prs,
+            key=lambda pr: (
+                CHECK_RANK[pr.check_summary.severity],
+                PATCH_RANK.get(pr.patch_type, 99),
+                pr.package_key,
+                pr.repo,
+                pr.number,
+            ),
+        )
+    if sort_mode == "repo":
+        return sorted(prs, key=lambda pr: (pr.repo, pr.number))
+    raise ValueError(f"Unsupported sort mode: {sort_mode}")
+
+
 def selected_prs(entries: list[Group | PullRequest]) -> list[PullRequest]:
     selected: list[PullRequest] = []
     for entry in entries:
@@ -636,13 +686,15 @@ def non_header_index(rows: list[ListRow], start: int, direction: int) -> int:
 
 
 class DepTriageApp:
-    def __init__(self, username: str, entries: list[Group | PullRequest], warnings: list[str]) -> None:
+    def __init__(self, username: str, entries: list[Group | PullRequest], warnings: list[str], team: Optional[str] = None) -> None:
         self.username = username
+        self.team = team
         self.entries = entries
         self.initial_status = warnings[0] if warnings else ""
         self.status_message = self.initial_status or "Space toggles Approve+Merge for the focused row."
         self.main_cursor = 0
         self.main_scroll = 0
+        self.sort_mode = "package"
         self.interrupted = False
 
     def run(self) -> None:
@@ -675,6 +727,9 @@ class DepTriageApp:
             return
 
     def build_visible_rows(self) -> list[VisibleRow]:
+        if self.sort_mode != "package":
+            return [VisibleRow(kind="pr", pr=pr) for pr in sort_pull_requests(flatten_entries(self.entries), self.sort_mode)]
+
         rows: list[VisibleRow] = []
         for entry in self.entries:
             if isinstance(entry, Group):
@@ -693,6 +748,13 @@ class DepTriageApp:
             else:
                 rows.append(VisibleRow(kind="pr", pr=entry))
         return rows
+
+    def cycle_sort_mode(self) -> None:
+        index = SORT_MODES.index(self.sort_mode)
+        self.sort_mode = SORT_MODES[(index + 1) % len(SORT_MODES)]
+        self.main_cursor = 0
+        self.main_scroll = 0
+        self.set_status(f"Sorted by {self.sort_mode}.")
 
     def selection_summary(self) -> tuple[int, int]:
         all_prs = 0
@@ -716,7 +778,9 @@ class DepTriageApp:
             return curses.color_pair(2) | curses.A_BOLD
         return 0
 
-    def checkbox_icon(self, selected: bool, partial: bool = False) -> str:
+    def checkbox_icon(self, selected: bool, partial: bool = False, waiting: bool = False) -> str:
+        if waiting:
+            return ICON_CHECKBOX_WAITING
         if partial:
             return ICON_CHECKBOX_PARTIAL
         return ICON_CHECKBOX_ON if selected else ICON_CHECKBOX_OFF
@@ -819,16 +883,23 @@ class DepTriageApp:
             (f"sel {group.selected_count}/{len(group.prs)}", curses.A_DIM),
             (self.check_badge(summary)[0], self.check_badge(summary)[1]),
         ]
+        if group.all_waiting:
+            badges.insert(0, ("waiting", curses.color_pair(2)))
+            tint = curses.color_pair(2)
+            checkbox = (self.checkbox_icon(False, waiting=True), 0)
+        else:
+            tint = self.row_tint(summary)
+            checkbox = (self.checkbox_icon(group.selected_count == len(group.prs), partial=0 < group.selected_count < len(group.prs)), 0)
         self.draw_main_row(
             stdscr,
             y,
             width,
             (ICON_DISCLOSURE_EXPANDED if group.expanded else ICON_DISCLOSURE_COLLAPSED, curses.A_BOLD),
-            (self.checkbox_icon(group.selected_count == len(group.prs), partial=0 < group.selected_count < len(group.prs)), 0),
+            checkbox,
             [(group.label, curses.A_BOLD)],
             badges,
             focused,
-            tint=self.row_tint(summary),
+            tint=tint,
         )
 
     def draw_pr_row(self, stdscr: curses.window, y: int, width: int, row: VisibleRow, focused: bool) -> None:
@@ -840,6 +911,8 @@ class DepTriageApp:
             (pr.scope_label, curses.A_DIM),
             (self.check_badge(summary)[0], self.check_badge(summary)[1]),
         ]
+        if pr.is_waiting:
+            badges.insert(0, ("waiting", curses.color_pair(2)))
         body = [(pr.ref, curses.A_BOLD)]
         if row.group is not None:
             body.append(("  ", 0))
@@ -847,16 +920,17 @@ class DepTriageApp:
         else:
             body.append(("  ", 0))
             body.append((pr.update_label, 0))
+        tint = curses.color_pair(2) if pr.is_waiting else self.row_tint(summary)
         self.draw_main_row(
             stdscr,
             y,
             width,
             (row.tree_icon if row.group is not None else " ", curses.A_DIM if row.group is not None else 0),
-            (self.checkbox_icon(pr.selected), 0),
+            (self.checkbox_icon(pr.selected, waiting=pr.is_waiting), 0),
             body,
             badges,
             focused,
-            tint=self.row_tint(summary),
+            tint=tint,
         )
 
     def adjust_scroll(self, cursor: int, scroll: int, visible_height: int, total_rows: int) -> int:
@@ -892,8 +966,11 @@ class DepTriageApp:
             selected_count, total_count = self.selection_summary()
 
             stdscr.erase()
-            summary = f"dep-triage | {selected_count}/{total_count} selected | user {self.username}"
-            keys = "j/k move  Enter expand  Space select  o open  d describe  c confirm  q quit"
+            if self.team:
+                summary = f"dep-triage | sort {self.sort_mode} | {selected_count}/{total_count} selected | team {self.team}"
+            else:
+                summary = f"dep-triage | sort {self.sort_mode} | {selected_count}/{total_count} selected | user {self.username}"
+            keys = "j/k move  s sort  Enter expand  Space select  o open  d describe  c confirm  q quit"
             stdscr.addnstr(0, 0, clip_text(summary, width - 1), width - 1, curses.A_BOLD)
             stdscr.addnstr(1, 0, clip_text(keys, width - 1), width - 1, curses.A_DIM)
 
@@ -916,6 +993,9 @@ class DepTriageApp:
                 continue
             if key in (ord("k"), curses.KEY_UP):
                 self.main_cursor = max(self.main_cursor - 1, 0)
+                continue
+            if key == ord("s"):
+                self.cycle_sort_mode()
                 continue
             if key in (10, 13, curses.KEY_ENTER):
                 row = rows[self.main_cursor]
@@ -949,13 +1029,20 @@ class DepTriageApp:
 
     def toggle_main_row(self, row: VisibleRow) -> None:
         if row.kind == "group" and row.group is not None:
-            should_select = row.group.selected_count != len(row.group.prs)
-            for pr in row.group.prs:
+            if row.group.all_waiting:
+                self.set_status("All PRs in group are waiting — open in browser to resolve blockers.")
+                return
+            actionable = [pr for pr in row.group.prs if not pr.is_waiting]
+            should_select = sum(1 for pr in actionable if pr.selected) != len(actionable)
+            for pr in actionable:
                 pr.selected = should_select
-            self.set_status(f"{'Selected' if should_select else 'Cleared'} {len(row.group.prs)} PRs in the group.")
+            self.set_status(f"{'Selected' if should_select else 'Cleared'} {len(actionable)} PRs in the group.")
             return
 
         if row.pr is None:
+            return
+        if row.pr.is_waiting:
+            self.set_status(f"{row.pr.ref} is waiting — open in browser to resolve blocker.")
             return
         row.pr.selected = not row.pr.selected
         self.set_status(f"{'Selected' if row.pr.selected else 'Cleared'} {row.pr.ref} for Approve+Merge.")
@@ -1332,6 +1419,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Triage and bulk merge dependency PRs in a curses TUI.")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"Maximum PRs to fetch per search (default: {DEFAULT_LIMIT})")
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, help=f"Concurrent gh workers for PR enrichment (default: {DEFAULT_WORKERS})")
+    parser.add_argument(
+        "--team",
+        type=str,
+        default=None,
+        help="Search for PRs assigned to a GitHub team (e.g., 'sales-firefighter'). Uses org 'thermondo' by default.",
+    )
     return parser.parse_args()
 
 
@@ -1344,9 +1437,12 @@ def main() -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    print("Loading dependency PRs...", file=sys.stderr)
+    if args.team:
+        print(f"Loading dependency PRs for team {args.team}...", file=sys.stderr)
+    else:
+        print("Loading dependency PRs...", file=sys.stderr)
     try:
-        prs, warnings = load_pull_requests(limit=args.limit, workers=args.workers, username=username)
+        prs, warnings = load_pull_requests(limit=args.limit, workers=args.workers, username=username, team=args.team)
     except GhError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -1363,7 +1459,7 @@ def main() -> int:
     if warnings:
         print(f"Skipped {len(warnings)} PRs while loading metadata.", file=sys.stderr)
 
-    app = DepTriageApp(username=username, entries=entries, warnings=warnings)
+    app = DepTriageApp(username=username, entries=entries, warnings=warnings, team=args.team)
     try:
         app.run()
     except KeyboardInterrupt:
