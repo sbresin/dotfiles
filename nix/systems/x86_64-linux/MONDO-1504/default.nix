@@ -38,14 +38,20 @@
   # for TPM based LUKS decryption we need systemd
   boot.initrd.systemd.enable = true;
 
-  # CachyOS kernel with BORE scheduler, x86-64-v4 optimized for Zen 5
-  boot.kernelPackages = pkgs.cachyosKernels.linuxPackages-cachyos-latest-x86_64-v4;
+  # xanmod: prebuilt in cache.nixos.org; its performance-governor default is
+  # overridden by TLP (sebe.powersaving)
+  boot.kernelPackages = pkgs.linuxPackages_xanmod_latest;
   boot.extraModulePackages = [ ];
 
-  # use sched_ext
+  # use sched_ext; bpfland favors interactive tasks
   services.scx = {
     enable = true;
     scheduler = "scx_bpfland";
+    # prefer Zen 5c efficiency cores on battery, Zen 5 cores on AC (follows power profile)
+    extraArgs = [
+      "-m"
+      "auto"
+    ];
   };
 
   # Custom fan control for Framework laptop - quieter fan curves

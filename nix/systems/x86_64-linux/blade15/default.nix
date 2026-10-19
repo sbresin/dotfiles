@@ -22,36 +22,24 @@
 
   boot.plymouth.enable = true;
 
-  # CachyOS kernel with BORE scheduler
-  boot.kernelPackages = pkgs.cachyosKernels.linuxPackages-cachyos-latest.extend (
+  # xanmod: prebuilt in cache.nixos.org; its performance-governor default is
+  # overridden by TLP (sebe.powersaving)
+  boot.kernelPackages = pkgs.linuxPackages_xanmod_latest.extend (
     self: super: {
-      apfs = super.apfs.overrideAttrs (o: {
-        version = "0.3.18-6.19";
+      # ponytail: nixpkgs apfs 0.3.20 fails on kernel 7.2; drop once nixpkgs ships >= 0.3.22
+      apfs = super.apfs.overrideAttrs {
+        version = "0.3.22-${self.kernel.version}";
         src = pkgs.fetchFromGitHub {
           owner = "linux-apfs";
           repo = "linux-apfs-rw";
-          rev = "v0.3.18";
-          hash = "sha256-cyjaWNND8FIH6NOmLNxk/mYkYgQc4/SMpwXUVFGPe3c=";
+          rev = "v0.3.22";
+          hash = "sha256-yefZl/QHB5sj0571W6MTxshUxkMvPRbDBcTC8kyMBgk=";
         };
-      });
-      openrazer = super.openrazer.overrideAttrs (o: {
-        version = "3.10.3";
-        src = pkgs.fetchFromGitHub {
-          owner = "openrazer";
-          repo = "openrazer";
-          tag = "v3.10.3";
-          hash = "sha256-M5g3Rn9WuyudhWQfDooopjexEgGVB0rzfJsPg+dqwn4=";
-        };
-        # patches =
-        #   o.patches or []
-        #   ++ [
-        #     ./blade15_base_2021_add_fn_toggle.patch
-        #   ];
-      });
+      };
     }
   );
   system.modulesTree = [
-    (lib.getOutput "modules" pkgs.cachyosKernels.linuxPackages-cachyos-latest.kernel)
+    (lib.getOutput "modules" pkgs.linuxPackages_xanmod_latest.kernel)
   ];
 
   # use sched_ext

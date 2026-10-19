@@ -4,11 +4,9 @@
   nixConfig = {
     extra-trusted-public-keys = [
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-      "lantian:EeAUQ+W+6r7EtwnmYjeVwx5kOGEBpjlBfPlzGlTNvHc="
     ];
     extra-substituters = [
       "https://nix-community.cachix.org"
-      "https://attic.xuyh0120.win/lantian"
     ];
   };
 
@@ -30,12 +28,10 @@
     };
 
     # secureboot for nixOS
-    lanzaboote.url = "github:nix-community/lanzaboote/v1.0.0";
-
-    # CachyOS kernel (BORE scheduler, cachyos perf patches, sched-ext)
-    # replaces chaotic-cx/nyx which was archived Dec 2025
-    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
-    # do NOT override nixpkgs — patches must match the kernel version pinned upstream
+    lanzaboote = {
+      url = "github:nix-community/lanzaboote/v1.2.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     # declarative disk partitioning
     disko = {
@@ -47,7 +43,10 @@
     nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=latest";
 
     # nice little emoji picker
-    simplemoji.url = "github:SergioRibera/Simplemoji?ref=v1.2.4";
+    simplemoji = {
+      url = "github:SergioRibera/Simplemoji?ref=v1.2.5";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
+    };
 
     # Qt6 theme engine for Hyprland (replaces qt6ct)
     hyprqt6engine = {
@@ -152,15 +151,11 @@
         }) (systems ++ [ "x86_64-darwin" ])
       );
 
-      # Overlay sets — cachyos kernel overlay is only useful on x86_64-linux
-      baseOverlays = with self.overlays; [
+      sharedOverlays = with self.overlays; [
         unstable
         lix
         sebe-packages
       ];
-      x86LinuxOverlays = baseOverlays ++ [ self.overlays.cachyos ];
-
-      overlaysForSystem = system: if system == "x86_64-linux" then x86LinuxOverlays else baseOverlays;
 
       # Shared NixOS modules applied to ALL hosts
       sharedNixosModules = [
@@ -194,10 +189,7 @@
         nixpkgs.lib.nixosSystem {
           specialArgs = { inherit inputs self; };
           modules =
-            sharedNixosModules
-            ++ [ { nixpkgs.overlays = overlaysForSystem system; } ]
-            ++ extraModules
-            ++ [ hostPath ];
+            sharedNixosModules ++ [ { nixpkgs.overlays = sharedOverlays; } ] ++ extraModules ++ [ hostPath ];
         };
 
       # Helper to create a standalone home-manager configuration
@@ -209,7 +201,7 @@
         inputs.home-manager.lib.homeManagerConfiguration {
           pkgs = import nixpkgs {
             inherit system;
-            overlays = overlaysForSystem system;
+            overlays = sharedOverlays;
             config = mkNixpkgsConfig { inherit system; };
           };
           extraSpecialArgs = { inherit inputs self; };
@@ -222,7 +214,6 @@
         unstable-fixes = unstableFixesOverlay;
         lix = import ./nix/overlays/lix;
         sebe-packages = import ./nix/overlays/sebe-packages { inherit inputs; };
-        cachyos = inputs.nix-cachyos-kernel.overlays.pinned;
       };
 
       packages = forAllSystems (
@@ -230,7 +221,7 @@
         let
           pkgs = import nixpkgs {
             inherit system;
-            overlays = overlaysForSystem system;
+            overlays = sharedOverlays;
             config.allowUnfree = true;
           };
         in
