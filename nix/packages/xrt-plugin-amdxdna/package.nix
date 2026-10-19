@@ -48,6 +48,10 @@ stdenv.mkDerivation {
     find . -name "nativeLnx.cmake" -exec sed -i \
       -e 's|/etc/os-release|/dev/null|g' \
       -e 's|/etc/redhat-release|/dev/null|g' {} \;
+    # Fix unquoted LINUX_FLAVOR causing CMake syntax error when empty
+    sed -i 's/''${LINUX_FLAVOR}/"&"/g' xrt/src/runtime_src/tools/xclbinutil/CMakeLists.txt
+    # GCC 16 rejects std::memory_order::memory_order_seq_cst
+    grep -rlZ 'std::memory_order::memory_order_' src | xargs -0 sed -i 's/std::memory_order::memory_order_/std::memory_order_/g'
     # Provide a stub sys/sdt.h
     mkdir -p sdt-stub/sys
     cp ${../xrt/sdt-stub.h} sdt-stub/sys/sdt.h

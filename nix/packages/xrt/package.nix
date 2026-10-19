@@ -47,6 +47,9 @@ stdenv.mkDerivation {
           --replace-fail '/etc/os-release' /dev/null \
           --replace-fail '/etc/redhat-release' /dev/null
 
+        # Fix unquoted LINUX_FLAVOR causing CMake syntax error when empty
+        sed -i 's/''${LINUX_FLAVOR}/"&"/g' src/runtime_src/tools/xclbinutil/CMakeLists.txt
+
         # Provide a stub sys/sdt.h (systemtap not in nixpkgs)
         mkdir -p sdt-stub/sys
         cp ${./sdt-stub.h} sdt-stub/sys/sdt.h
