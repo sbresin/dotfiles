@@ -72,7 +72,10 @@ update-packages:
 
 # rebuild NixOS system config
 os *ARGS:
-	nh os switch . {{ARGS}}
+	nh os switch -a . -- --accept-flake-config {{ARGS}}
+
+os-boot *ARGS:
+	nh os boot -a . -- --accept-flake-config {{ARGS}}
 
 # rebuild home-manager config
 home *ARGS:

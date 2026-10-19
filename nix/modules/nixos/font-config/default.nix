@@ -23,7 +23,7 @@ in
         nerd-fonts.jetbrains-mono
         nerd-fonts.symbols-only
         jetbrains-mono
-        iosevka
+        # iosevka
         inter
         noto-fonts
         geist-font

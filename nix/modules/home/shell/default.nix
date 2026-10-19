@@ -487,6 +487,7 @@ in
       hunk
       jq
       openssl
+      postgresql
       xxd
       just
       jwt-cli
