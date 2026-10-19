@@ -1,9 +1,13 @@
 {
 	"$schema": "https://opencode.ai/config.json",
 	"default_agent": "plan",
+	// Local plugins live in plugin/<name>/{server,tui}.ts (opencode V2).
 	"plugin": [
-		"@ex-machina/opencode-anthropic-auth@1.8.1",
+		"@ex-machina/opencode-anthropic-auth@2.0.0-next.3",
 		"superpowers@git+https://github.com/obra/superpowers.git",
+		// V2 port from DietrichGebert/ponytail#907; switch to
+		// "@dietrichgebert/ponytail" once upstream ships V2 support.
+		"@dietrichgebert/ponytail@git+https://github.com/RubenPari/ponytail.git#bd73ef25606a145b3ded6ec147fb897994eee99c",
 	],
 	"provider": {
 		"flm": {
@@ -87,6 +91,7 @@
 	"permission": {
 		"external_directory": {
 			"~/workspace/**": "allow",
+			"~/.cache/**": "allow",
 			"/tmp/opencode-*/**": "allow",
 		},
 		"edit": {
@@ -94,12 +99,9 @@
 		},
 	},
 	"mcp": {
-		// Heavy servers stay off at startup; enable on demand with the `mcp` tool
-		// (plugins/mcp-control.ts). slack ~17k tok, atlassian ~14k tok of schema.
 		"slack": {
 			"type": "remote",
 			"url": "https://mcp.slack.com/mcp",
-			"enabled": false,
 			"oauth": {
 				"clientId": "1601185624273.8899143856786",
 				"redirectUri": "http://localhost:3118/callback",
@@ -116,7 +118,6 @@
 		"github": {
 			"type": "remote",
 			"url": "https://api.githubcopilot.com/mcp/",
-			"enabled": false,
 			"oauth": false,
 			"headers": {
 				"Authorization": "Bearer {env:GITHUB_MCP_PAT}",
@@ -125,12 +126,10 @@
 		"terraform": {
 			"type": "local",
 			"command": ["terraform-mcp-server"],
-			"enabled": false,
 		},
 		"nixos": {
 			"type": "local",
 			"command": ["uvx", "mcp-nixos"],
-			"enabled": false,
 		},
 		"chrome-devtools": {
 			"type": "local",
@@ -138,7 +137,6 @@
 				"chrome-devtools-mcp",
 				"--browser-url=http://127.0.0.1:9222",
 			],
-			"enabled": false,
 		},
 		"playwright": {
 			"type": "local",
@@ -148,18 +146,15 @@
 				"--isolated",
 				"--browser=chromium",
 			],
-			"enabled": false,
 		},
 		"sentry": {
 			"type": "remote",
 			"url": "https://mcp.sentry.dev/mcp",
 			"oauth": {},
-			"enabled": false,
 		},
 		"atlassian": {
 			"type": "remote",
 			"url": "https://mcp.atlassian.com/v1/mcp",
-			"enabled": false,
 		},
 		// "google-workspace": {
 		// 	"type": "local",
@@ -174,7 +169,6 @@
 		"google-workspace": {
 			"type": "remote",
 			"url": "{env:GOOGLE_WORKSPACE_MCP_URL}",
-			"enabled": false,
 		},
 	},
 }

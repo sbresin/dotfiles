@@ -11,3 +11,4 @@ stow/dot-config/opencode/node_modules/
 stow/dot-config/opencode/package.json
 stow/dot-config/opencode/bun.lock
 stow/dot-config/opencode/.gitignore
+stow/dot-config/opencode/service-prod.json
