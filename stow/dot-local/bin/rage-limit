@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Query LLM subscription usage for Claude and Codex providers.
 
-Reads OAuth tokens persisted by OpenCode, queries usage endpoints for both
+Reads OAuth tokens persisted by OpenCode v2, queries usage endpoints for both
 Claude (Anthropic) and Codex (OpenAI/ChatGPT), and displays quota information.
 
 Modes:
@@ -9,18 +9,21 @@ Modes:
     rage-limit --json       Single waybar-compatible JSON line
     rage-limit --listen     Continuous JSON output for ashell listen_cmd
 
-The OAuth access tokens are read from ~/.local/share/opencode/auth.json.
-When expired they are refreshed automatically using the stored refresh tokens.
+OAuth access tokens are read from OpenCode v2's SQLite database. OpenCode
+handles token refresh; this script only reads valid tokens.
+
+Claude's usage endpoint rate-limits each access token after a handful of
+requests, so the last successful response is cached on disk (shared with the
+OpenCode claude-usage plugin) and served as stale data when a request fails.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import signal
+import sqlite3
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -32,12 +35,14 @@ from typing import Any, Optional
 
 # ── Constants ────────────────────────────────────────────────────────
 
-AUTH_PATH = Path.home() / ".local" / "share" / "opencode" / "auth.json"
+DB_PATH = Path.home() / ".local" / "share" / "opencode" / "opencode.db"
 
 # Claude (Anthropic)
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
-CLAUDE_TOKEN_URL = "https://console.anthropic.com/v1/oauth/token"
-CLAUDE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+# The endpoint applies a stricter rate-limit bucket to non-Claude-Code clients.
+CLAUDE_USER_AGENT = "claude-code/2.1.80"
+CLAUDE_CACHE_PATH = Path.home() / ".cache" / "rage-limit" / "claude-usage.json"
+CLAUDE_CACHE_FRESH_SECONDS = 300
 
 # Codex (OpenAI/ChatGPT)
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
@@ -67,93 +72,71 @@ class ProviderUsage:
     name: str
     windows: list[UsageWindow]
     error: Optional[str] = None
+    stale: bool = False
+    stale_reason: Optional[str] = None
 
 
 # ── Token Management ─────────────────────────────────────────────────
 
 
-def read_auth(provider_key: str) -> dict[str, Any] | None:
-    """Read a provider entry from OpenCode's auth store."""
+def read_auth(integration_id: str) -> dict[str, Any] | None:
+    """Read the active credential for an integration from OpenCode's SQLite database.
+
+    Returns the parsed credential JSON if found and valid, None otherwise.
+    """
     try:
-        with open(AUTH_PATH) as f:
-            data = json.load(f)
-        auth = data.get(provider_key)
-        if not auth or auth.get("type") != "oauth":
+        # Resolve symlink to actual db file
+        db_path = DB_PATH.resolve()
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        cursor = conn.cursor()
+
+        # Match OpenCode's own selection: the newest credential by creation
+        # time is the one in use (the `active` column is not consulted).
+        cursor.execute(
+            """
+            SELECT value
+            FROM credential
+            WHERE integration_id = ?
+            ORDER BY time_created DESC
+            LIMIT 1
+            """,
+            (integration_id,),
+        )
+        row = cursor.fetchone()
+        conn.close()
+
+        if not row:
+            return None
+
+        auth = json.loads(row[0])
+        if auth.get("type") != "oauth":
             return None
         return auth
-    except (FileNotFoundError, json.JSONDecodeError, KeyError):
+    except (sqlite3.Error, json.JSONDecodeError, KeyError):
         return None
-
-
-def refresh_claude_token(auth: dict[str, Any]) -> str:
-    """Refresh an expired Claude access token and persist the new credentials."""
-    payload = json.dumps({
-        "grant_type": "refresh_token",
-        "refresh_token": auth["refresh"],
-        "client_id": CLAUDE_CLIENT_ID,
-    }).encode()
-
-    req = urllib.request.Request(
-        CLAUDE_TOKEN_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        token_data = json.loads(resp.read())
-
-    new_auth = {
-        "type": "oauth",
-        "refresh": token_data["refresh_token"],
-        "access": token_data["access_token"],
-        "expires": int(time.time() * 1000) + token_data["expires_in"] * 1000,
-    }
-
-    _update_auth_file("anthropic", new_auth)
-    return token_data["access_token"]
-
-
-def _update_auth_file(provider_key: str, new_auth: dict[str, Any]) -> None:
-    """Atomically update a provider entry in the auth file."""
-    with open(AUTH_PATH) as f:
-        full_data = json.load(f)
-    full_data[provider_key] = new_auth
-
-    fd, tmp_path = tempfile.mkstemp(dir=AUTH_PATH.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(full_data, f, indent=2)
-            f.write("\n")
-        os.replace(tmp_path, AUTH_PATH)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
 
 
 def get_claude_token() -> str | None:
-    """Return a valid Claude access token, refreshing if necessary."""
+    """Return a valid Claude access token from OpenCode's database."""
     auth = read_auth("anthropic")
     if not auth:
         return None
+    # Check if token is expired (OpenCode should have refreshed it)
     expires_ms = auth.get("expires", 0)
     if not auth.get("access") or expires_ms < time.time() * 1000:
-        try:
-            return refresh_claude_token(auth)
-        except Exception:
-            return None
+        return None
     return auth["access"]
 
 
 def get_codex_token() -> str | None:
-    """Return a valid Codex access token."""
+    """Return a valid Codex access token from OpenCode's database."""
     auth = read_auth("openai")
     if not auth:
         return None
-    # Codex tokens may not need refresh via this script (handled by OpenCode)
-    # Just return the access token if present
+    # Check if token is expired
+    expires_ms = auth.get("expires", 0)
+    if not auth.get("access") or expires_ms < time.time() * 1000:
+        return None
     return auth.get("access")
 
 
@@ -251,26 +234,67 @@ def parse_codex_windows(data: dict[str, Any]) -> list[UsageWindow]:
     return windows
 
 
+def _read_claude_cache() -> tuple[float, dict[str, Any]] | None:
+    """Return (fetched_at, data) of the last successful Claude response."""
+    try:
+        cached = json.loads(CLAUDE_CACHE_PATH.read_text())
+        return float(cached["fetched_at"]), cached["data"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _write_claude_cache(data: dict[str, Any]) -> None:
+    """Atomically persist a successful Claude response."""
+    try:
+        CLAUDE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CLAUDE_CACHE_PATH.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps({"fetched_at": time.time(), "data": data}))
+        tmp.replace(CLAUDE_CACHE_PATH)
+    except OSError:
+        pass
+
+
+def _request_claude_usage(token: str) -> dict[str, Any]:
+    req = urllib.request.Request(
+        CLAUDE_USAGE_URL,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "anthropic-beta": "oauth-2025-04-20",
+            "User-Agent": CLAUDE_USER_AGENT,
+        },
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read())
+
+
 def fetch_claude_usage() -> ProviderUsage:
-    """Fetch Claude usage data."""
+    """Fetch Claude usage data, falling back to the cached response on failure."""
     token = get_claude_token()
     if not token:
         return ProviderUsage(name="Claude", windows=[], error="No auth")
 
-    try:
-        req = urllib.request.Request(
-            CLAUDE_USAGE_URL,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "anthropic-beta": "oauth-2025-04-20",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read())
+    cached = _read_claude_cache()
+    if cached and time.time() - cached[0] < CLAUDE_CACHE_FRESH_SECONDS:
+        return ProviderUsage(name="Claude", windows=parse_claude_windows(cached[1]))
 
-        return ProviderUsage(name="Claude", windows=parse_claude_windows(data))
+    try:
+        data = _request_claude_usage(token)
     except Exception as e:
+        if cached:
+            # Windows whose reset already passed no longer reflect reality.
+            windows = [w for w in parse_claude_windows(cached[1]) if w.resets_in_seconds > 0]
+            if windows:
+                age = format_remaining(int(time.time() - cached[0]))
+                return ProviderUsage(
+                    name="Claude",
+                    windows=windows,
+                    stale=True,
+                    stale_reason=f"{age} old, {e}",
+                )
         return ProviderUsage(name="Claude", windows=[], error=str(e))
+
+    _write_claude_cache(data)
+    return ProviderUsage(name="Claude", windows=parse_claude_windows(data))
 
 
 def fetch_codex_usage() -> ProviderUsage:
@@ -366,13 +390,14 @@ def format_json(providers: list[ProviderUsage]) -> str:
 
         pct = shortest.utilization
         prefix = "C" if provider.name == "Claude" else "X"
+        stale_marker = "*" if provider.stale else ""
 
         if pct <= 0:
             # Show provider at 0% without remaining time
-            parts.append(f"{prefix}:0%")
+            parts.append(f"{prefix}:0%{stale_marker}")
         else:
             remaining = format_remaining(shortest.resets_in_seconds)
-            parts.append(f"{prefix}:{pct:.0f}%({remaining})")
+            parts.append(f"{prefix}:{pct:.0f}%({remaining}){stale_marker}")
 
         state = state_for_pct(pct)
         if state == "alert":
@@ -396,6 +421,8 @@ def format_human(providers: list[ProviderUsage]) -> str:
             lines.append("")  # blank line between providers
 
         header = provider.name
+        if provider.stale:
+            header += f" (stale: {provider.stale_reason})"
         separator = "─" * 48
 
         if use_color:

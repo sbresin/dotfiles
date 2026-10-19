@@ -1,8 +1,11 @@
 import importlib.util
 from importlib.machinery import SourceFileLoader
+import json
+import sqlite3
 import sys
+import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -183,6 +186,131 @@ class CodexUsageParsingTest(unittest.TestCase):
                 ("5-hour", 12.0, 18000),
             ],
         )
+
+
+def _iso(dt):
+    return dt.isoformat()
+
+
+class ClaudeUsageCacheTest(unittest.TestCase):
+    def setUp(self):
+        self.rage_limit = load_rage_limit()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.rage_limit.CLAUDE_CACHE_PATH = Path(self.tmp.name) / "claude-usage.json"
+        self.rage_limit.get_claude_token = lambda: "token"
+        self.now = datetime.now(timezone.utc)
+        self.calls = 0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _response(self):
+        return {
+            "five_hour": {"utilization": 36.0, "resets_at": _iso(self.now + timedelta(hours=2))},
+            "seven_day": {"utilization": 42.0, "resets_at": _iso(self.now + timedelta(days=1))},
+        }
+
+    def _write_cache(self, data, age_seconds):
+        self.rage_limit.CLAUDE_CACHE_PATH.write_text(json.dumps({
+            "fetched_at": self.now.timestamp() - age_seconds,
+            "data": data,
+        }))
+
+    def _ok(self, token):
+        self.calls += 1
+        return self._response()
+
+    def _fail(self, token):
+        self.calls += 1
+        raise RuntimeError("HTTP Error 429: Too Many Requests")
+
+    def test_success_writes_cache(self):
+        self.rage_limit._request_claude_usage = self._ok
+
+        usage = self.rage_limit.fetch_claude_usage()
+
+        self.assertIsNone(usage.error)
+        self.assertFalse(usage.stale)
+        self.assertEqual([w.label for w in usage.windows], ["5-hour", "7-day"])
+        cached = json.loads(self.rage_limit.CLAUDE_CACHE_PATH.read_text())
+        self.assertEqual(cached["data"], self._response())
+
+    def test_fresh_cache_skips_request(self):
+        self._write_cache(self._response(), age_seconds=60)
+        self.rage_limit._request_claude_usage = self._ok
+
+        usage = self.rage_limit.fetch_claude_usage()
+
+        self.assertEqual(self.calls, 0)
+        self.assertFalse(usage.stale)
+        self.assertEqual([w.utilization for w in usage.windows], [36.0, 42.0])
+
+    def test_failure_falls_back_to_stale_cache(self):
+        self._write_cache(self._response(), age_seconds=3600)
+        self.rage_limit._request_claude_usage = self._fail
+
+        usage = self.rage_limit.fetch_claude_usage()
+
+        self.assertEqual(self.calls, 1)
+        self.assertIsNone(usage.error)
+        self.assertTrue(usage.stale)
+        self.assertIn("429", usage.stale_reason)
+        self.assertEqual([w.utilization for w in usage.windows], [36.0, 42.0])
+
+    def test_stale_cache_drops_windows_that_already_reset(self):
+        data = self._response()
+        data["five_hour"]["resets_at"] = _iso(self.now - timedelta(minutes=5))
+        self._write_cache(data, age_seconds=3600)
+        self.rage_limit._request_claude_usage = self._fail
+
+        usage = self.rage_limit.fetch_claude_usage()
+
+        self.assertEqual([w.label for w in usage.windows], ["7-day"])
+
+    def test_failure_without_cache_reports_error(self):
+        self.rage_limit._request_claude_usage = self._fail
+
+        usage = self.rage_limit.fetch_claude_usage()
+
+        self.assertIn("429", usage.error)
+        self.assertEqual(usage.windows, [])
+
+    def test_stale_marker_in_json_and_human_output(self):
+        stale = self.rage_limit.ProviderUsage(
+            name="Claude",
+            windows=[self.rage_limit.UsageWindow("5-hour", 36.0, 3600)],
+            stale=True,
+            stale_reason="HTTP Error 429",
+        )
+
+        self.assertEqual(json.loads(self.rage_limit.format_json([stale]))["text"], "C:36%(1h00m)*")
+        self.assertIn("stale", self.rage_limit.format_human([stale]))
+
+
+class ReadAuthTest(unittest.TestCase):
+    def test_picks_newest_credential_like_opencode(self):
+        rage_limit = load_rage_limit()
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "opencode.db"
+            conn = sqlite3.connect(db)
+            conn.execute(
+                "CREATE TABLE credential (id text, integration_id text, value text, "
+                "active integer, time_created integer, time_updated integer)"
+            )
+            rows = [
+                ("old", json.dumps({"type": "oauth", "access": "old"}), 1, 1, 99),
+                ("new", json.dumps({"type": "oauth", "access": "new"}), 0, 2, 2),
+            ]
+            for cid, value, active, created, updated in rows:
+                conn.execute(
+                    "INSERT INTO credential VALUES (?, 'anthropic', ?, ?, ?, ?)",
+                    (cid, value, active, created, updated),
+                )
+            conn.commit()
+            conn.close()
+            rage_limit.DB_PATH = db
+
+            self.assertEqual(rage_limit.read_auth("anthropic")["access"], "new")
 
 
 if __name__ == "__main__":
