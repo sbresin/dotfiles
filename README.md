@@ -45,33 +45,128 @@ shell: **xonsh**
 - `nh home switch -a ~/workspace/dotfiles/ -- --accept-flake-config`
 - `cd stow && stow --verbose --dotfiles --restow --target=$HOME .`
 
-## efiboot secureboot setup
+## Secure Boot setup and recovery
 
-### add OpenCore to boot menu
+This section covers initial Secure Boot setup and re-enrollment after a firmware
+upgrade or key reset. Keys are managed by `sbctl` and stored in `/var/lib/sbctl`
+(persisted via impermanence).
 
-`sudo efibootmgr --create --disk /dev/nvme0n1p1 --loader "\\EFI\\OC\\OpenCore.efi" --label "OpenCore"`
+### Initial setup (fresh install)
 
-### hack razer bios
+Only run these commands on a new machine without existing keys:
 
-TODO: document bios hack for unlocking secure boot key management
-
-### enroll secureboot keys using sbctl
-
-TODO: document for future reference
-```shell
-nix shell nixpkgs#sbctl
+```sh
+# create signing keys (only once, ever)
 sudo sbctl create-keys
 
-# edit flake and enable secureboot module
-nh os switch -a . -- --accept-flake-config
+# enable the secureboot module and rebuild
+nh os switch -a ~/workspace/dotfiles/ -- --accept-flake-config
 
-# enter secureboot setup mode
+# enter firmware Setup Mode (see below), then enroll
+sudo sbctl enroll-keys --append --firmware-builtin --microsoft
+
+# reboot, enable Secure Boot in firmware, verify
+sudo sbctl status   # Secure Boot: Enabled
+sudo sbctl verify   # all boot artifacts signed
+```
+
+### Re-enrollment after firmware upgrade
+
+After a firmware upgrade, Secure Boot may be disabled or keys may need
+re-enrollment. **Do not run `sbctl create-keys` or `sbctl rotate-keys`** unless
+the private keys are compromised; the existing `/var/lib/sbctl` bundle is valid.
+
+#### 1. Enter firmware Setup Mode
+
+In UEFI/BIOS setup, look for **Security > Secure Boot > Clear/Delete Secure Boot
+Keys** or **Delete All Secure Boot Variables**. This places firmware in Setup
+Mode.
+
+**Do not use "Restore Factory Keys"** — that restores vendor hierarchy and exits
+Setup Mode.
+
+#### 2. Remove immutable flag from efivars
+
+`sbctl` will refuse to write if the kernel marks existing variables immutable:
+
+```sh
+nix shell nixpkgs#e2fsprogs -c sudo chattr -i \
+  /sys/firmware/efi/efivars/KEK-8be4df61-93ca-11d2-aa0d-00e098032b8c \
+  /sys/firmware/efi/efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f
+```
+
+#### 3. Enroll keys
+
+```sh
 sudo sbctl enroll-keys --append --firmware-builtin --microsoft
 ```
 
-### enroll tpm to auto unlock LUKS volume if secureboot checks out
+This enrolls your keys while preserving Microsoft and firmware-builtin
+certificates, allowing Microsoft-signed recovery media and firmware updates.
 
-`sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 --wipe-slot=tpm2 /dev/nvme0n1p3`
+#### 4. Restore immutable flag
+
+```sh
+nix shell nixpkgs#e2fsprogs -c sudo chattr +i \
+  /sys/firmware/efi/efivars/KEK-8be4df61-93ca-11d2-aa0d-00e098032b8c \
+  /sys/firmware/efi/efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f
+```
+
+#### 5. Verify and enable Secure Boot
+
+```sh
+sudo sbctl status   # Setup Mode: Disabled, Secure Boot: Disabled (until enabled in firmware)
+sudo sbctl verify   # all EFI binaries should show signed
+```
+
+Reboot into firmware and enable Secure Boot. After reboot:
+
+```sh
+sudo sbctl status   # Secure Boot: Enabled
+```
+
+### Re-enroll TPM for LUKS auto-unlock
+
+Only after Secure Boot is confirmed working. PCR 7 binds the TPM secret to the
+Secure Boot policy; if Secure Boot is not correctly configured, unlock will
+fail.
+
+Identify the LUKS partition (the `crypto_LUKS` device, **not** the mapper):
+
+```sh
+lsblk -o NAME,FSTYPE,PARTLABEL | grep crypto_LUKS
+```
+
+| Host       | LUKS partition   |
+|------------|------------------|
+| MONDO-1504 | `/dev/nvme0n1p2` |
+| blade15    | `/dev/nvme0n1p3` |
+
+Enroll (replaces prior TPM2 slots; passphrase slots preserved):
+
+```sh
+sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 --wipe-slot=tpm2 /dev/nvme0n1pX
+```
+
+You will need your LUKS passphrase to authorize this. Reboot and verify
+automatic unlock works. Keep the passphrase available for recovery.
+
+### OpenCore signing (blade15 only)
+
+OpenCore EFI binaries must be signed with the db key:
+
+```sh
+./signOpenCore.sh
+```
+
+This script uses `sbsign` with keys from `/etc/secureboot/keys/db/`. Run after
+updating OpenCore or its drivers.
+
+### Add OpenCore to boot menu (blade15)
+
+```sh
+sudo efibootmgr --create --disk /dev/nvme0n1p1 --loader "\\EFI\\OC\\OpenCore.efi" --label "OpenCore"
+```
 
 ## nvim plugins i need to checkout
 

@@ -85,6 +85,23 @@ Push changes to the remote frequently — after each meaningful commit or
 logical unit of work, rather than batching everything at the end. Always
 ask before pushing.
 
+### Worktrees
+
+Always create git worktrees under `.worktrees/` in the **main** checkout's root,
+never as sibling directories or elsewhere:
+
+```bash
+root="$(git worktree list --porcelain | head -1 | sed 's/^worktree //')"
+git -C "$root" worktree add "$root/.worktrees/<branch-with-slashes-as-dashes>" -b <branch>
+```
+
+- Resolve the main checkout first, even when already inside a linked
+  worktree, so worktrees never nest inside other worktrees.
+- `.worktrees` is in the global gitignore; don't add it to per-repo
+  `.gitignore` files.
+- The branching rules above still apply: start from an up-to-date default
+  branch and use `<prefix>/<kebab-description>` naming.
+
 ## Temporary Files
 
 **IMPORTANT:** Never write directly to `/tmp` or any path under it. A `scratch`
