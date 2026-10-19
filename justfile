@@ -38,6 +38,10 @@ update-pkg PKG *ARGS:
 update-opencode:
 	just update-pkg opencode -s node_modules
 
+# update opencode v2 (custom script: v2 has tags only, no GitHub releases)
+update-opencode2:
+	./nix/packages/opencode2/update.sh
+
 # update sf-cli (custom script)
 update-sf-cli:
 	./nix/packages/sf-cli/update.sh

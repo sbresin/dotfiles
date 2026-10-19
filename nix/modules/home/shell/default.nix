@@ -536,7 +536,8 @@ in
       yq
       # pkgs.sebe.git-amnesia
       # LLM stuff
-      pkgs.sebe.opencode
+      pkgs.sebe.opencode2
+      codex
       # claude-code
       # inputs.forgecode.packages.${pkgs.system}.forge
       rtk

@@ -37,6 +37,7 @@ in
     pipewire-sbc-xq = pkgFull ../../packages/pipewire-sbc-xq;
     oclif = pkg ../../packages/oclif;
     opencode = pkgFull ../../packages/opencode;
+    opencode2 = final.unstable.callPackage ../../packages/opencode2 { pkgs = final.unstable; };
     razer-cli = pkg ../../packages/razer-cli;
     rpi4-uefi-firmware = pkg ../../packages/rpi4-uefi-firmware;
     rusty-psn = pkg ../../packages/rusty-psn;

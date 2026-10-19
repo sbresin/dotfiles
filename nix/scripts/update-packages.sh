@@ -21,12 +21,12 @@ CUSTOM_PKGS=(
   "xrt:./nix/packages/xrt/update.sh"
   "xrt-plugin-amdxdna:./nix/packages/xrt-plugin-amdxdna/update.sh"
   "fastflowlm:./nix/packages/fastflowlm/update.sh"
+  "opencode2:./nix/packages/opencode2/update.sh"
 )
 
 # nix-update packages: "attr:relative/path/to/file.nix:extra args"
 # The third field is optional and word-split into extra nix-update flags.
 NIX_UPDATE_PKGS=(
-  "opencode:nix/packages/opencode/default.nix:-s node_modules"
   "chrome-devtools-mcp:nix/packages/chrome-devtools-mcp/package.nix:"
   "docs-mcp-server:nix/packages/docs-mcp-server/package.nix:"
   "rusty-psn:nix/packages/rusty-psn/default.nix:"
