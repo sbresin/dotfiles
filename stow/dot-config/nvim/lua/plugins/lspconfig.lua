@@ -1,7 +1,8 @@
 local util = require("lspconfig.util")
 
 local prettierd = {
-    formatCommand = vim.fn.stdpath('data') .. '/mason/bin/prettierd --stdin-filepath "${INPUT}"',
+    formatCommand = vim.fn.stdpath('data') ..
+        '/mason/bin/prettierd --stdin-filepath "${INPUT}"',
     formatStdin = true
     -- env = {
     --   string.format('PRETTIERD_DEFAULT_CONFIG=%s', vim.fn.expand('~/.config/nvim/utils/linter-config/.prettierrc.json')),
@@ -84,7 +85,7 @@ return {
         init = function()
             -- tsgo (TypeScript native Go port) for TS/JS files
             -- vtsls is restricted to Vue files only (see below)
-            vim.lsp.enable("tsgo")
+            -- vim.lsp.enable("tsgo")
             -- oxlint - only starts if project has oxlint configured
             -- (e.g., .oxlintrc.json, or oxlint in package.json dependencies)
             vim.lsp.enable("oxlint")
@@ -96,9 +97,9 @@ return {
             servers = {
                 -- tsgo is enabled via vim.lsp.enable above (installed via Mason)
                 -- restrict vtsls to Vue files only so it doesn't overlap with tsgo on TS/JS
-                vtsls = {
-                    filetypes = { "vue" },
-                },
+                -- vtsls = {
+                --     filetypes = { "vue" },
+                -- },
                 -- automatically installed with mason and loaded with lspconfig
                 apex_ls = {
                     apex_jar_path = vim.fn.stdpath('data') ..
@@ -109,17 +110,19 @@ return {
                 eslint = {settings = {codeActionOnSave = {enable = false}}},
                 oxlint = {
                     settings = {
-                        typeAware = true, -- Enable type-aware linting when tsgolint available
+                        typeAware = true -- Enable type-aware linting when tsgolint available
                     },
                     on_attach = function(client, bufnr)
                         -- LspOxlintFixAll command
-                        vim.api.nvim_buf_create_user_command(bufnr, 'LspOxlintFixAll', function()
+                        vim.api.nvim_buf_create_user_command(bufnr,
+                                                             'LspOxlintFixAll',
+                                                             function()
                             client:exec_cmd({
                                 title = 'Apply Oxlint automatic fixes',
                                 command = 'oxc.fixAll',
-                                arguments = { { uri = vim.uri_from_bufnr(bufnr) } },
+                                arguments = {{uri = vim.uri_from_bufnr(bufnr)}}
                             })
-                        end, { desc = 'Apply Oxlint automatic fixes' })
+                        end, {desc = 'Apply Oxlint automatic fixes'})
 
                         -- Auto-fix on save
                         vim.api.nvim_create_autocmd("BufWritePre", {
@@ -128,11 +131,13 @@ return {
                                 client:exec_cmd({
                                     title = 'Apply Oxlint automatic fixes',
                                     command = 'oxc.fixAll',
-                                    arguments = { { uri = vim.uri_from_bufnr(bufnr) } },
+                                    arguments = {
+                                        {uri = vim.uri_from_bufnr(bufnr)}
+                                    }
                                 })
-                            end,
+                            end
                         })
-                    end,
+                    end
                 },
                 jsonls = {init_options = {provideFormatter = false}},
                 tailwindcss = {},
@@ -156,10 +161,7 @@ return {
                                     formatStdin = true
                                 }
                             },
-                            apexcode = {
-                                prettier_apex,
-                                pmd
-                            },
+                            apexcode = {prettier_apex, pmd},
                             python = {mypy},
                             typescript = {prettierd},
                             json = {prettierd},
@@ -177,7 +179,9 @@ return {
                 jdtls = {
                     mason = false,
                     root_dir = function(fname)
-                        if vim.g.disable_jdtls then return nil end
+                        if vim.g.disable_jdtls then
+                            return nil
+                        end
                         for _, patterns in ipairs({{"gradlew", ".git", "mvnw"}}) do
                             local root =
                                 util.root_pattern(unpack(patterns))(fname)

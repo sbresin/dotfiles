@@ -440,7 +440,7 @@ in
       luaformatter
       efm-langserver
       marksman
-      typescript-go
+      typescript
       # stacks
       gcc
       gnumake
