@@ -7,7 +7,9 @@
 {
   # use Lix fork (faster and community driven)
   # use unstable to match Hydra's cached build (stable nixpkgs has different stdenv)
-  nix.package = pkgs.unstable.lixPackageSets.latest.lix;
+  # ponytail: 2.95 fails to configure in unstable (-Dmimalloc unknown) until
+  # NixOS/nixpkgs#573942 reaches nixos-unstable; revert to `latest` after
+  nix.package = pkgs.unstable.lixPackageSets.lix_2_96.lix;
 
   # expose the pinned nixpkgs-unstable input as a registry alias so
   # `nix run/shell nixpkgs-unstable#pkg` resolves to the locked rev in
@@ -31,6 +33,10 @@
       "https://nix-community.cachix.org"
     ];
   };
+
+  # builds only get CPU/IO time interactive processes leave unused
+  nix.daemonCPUSchedPolicy = "idle";
+  nix.daemonIOSchedClass = "idle";
 
   # Use nh nix cli wrapper
   programs.nh.enable = true;
