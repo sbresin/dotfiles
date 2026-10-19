@@ -72,7 +72,7 @@ local menu = "socat /dev/null UNIX-CONNECT:$XDG_RUNTIME_DIR/walker/walker.sock"
 local notificationToggle = "swaync-client -t"
 local lock = "pkill -x hyprlock; sleep 0.3; hyprlock"
 local emojiPicker =
-    "simplemoji --no-close --close-on-copy --copy-command wl-copy --font 'Apple Color Emoji' --show-preview --fuzzing-search --show-search --recent-type mixed --background-color '#26233a' --primary-color '#e0def4' --corner-radius 5"
+    "simplemoji --no-close --close-on-copy --font 'Apple Color Emoji' --show-preview --fuzzing-search --show-search --recent-type mixed --background-color '#26233a' --primary-color '#e0def4' --corner-radius 5"
 
 -- ====================
 -- ====  AUTOSTART ====
@@ -460,26 +460,21 @@ end, {locked = true})
 
 -- ---- Media Keys ----
 
--- Volume
-hl.bind("XF86AudioRaiseVolume",
-        hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"),
+-- Volume (with ashell OSD)
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("ashell msg volume-up"),
         {locked = true, repeating = true})
-hl.bind("XF86AudioLowerVolume",
-        hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("ashell msg volume-down"),
         {locked = true, repeating = true})
-hl.bind("XF86AudioMute",
-        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("ashell msg volume-toggle-mute"),
         {locked = true, repeating = true})
 hl.bind("XF86AudioMicMute",
-        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
+        hl.dsp.exec_cmd("ashell msg microphone-toggle-mute"),
         {locked = true, repeating = true})
 
--- Brightness (acts on the screen where the focused window is)
-hl.bind("XF86MonBrightnessUp",
-        hl.dsp.exec_cmd("~/.config/hypr/scripts/brightness.sh brightness up"),
+-- Brightness (with ashell OSD)
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("ashell msg brightness-up"),
         {locked = true, repeating = true})
-hl.bind("XF86MonBrightnessDown", hl.dsp
-            .exec_cmd("~/.config/hypr/scripts/brightness.sh brightness down"),
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("ashell msg brightness-down"),
         {locked = true, repeating = true})
 
 -- Contrast: external monitors only (DDC/CI), no-op on internal
