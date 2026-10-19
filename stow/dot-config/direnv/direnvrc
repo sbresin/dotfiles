@@ -1,21 +1,37 @@
 #!/usr/bin/env bash
 
+# Unified Python venv layout for direnv
+# Detects package manager from lockfile: uv.lock -> uv, poetry.lock -> poetry
+# Creates .venv and installs deps if missing, then activates
+layout_python() {
+  local venv="$PWD/.venv"
+
+  if [[ ! -d $venv ]]; then
+    if [[ -f uv.lock ]]; then
+      log_status "creating .venv via uv sync"
+      uv sync
+    elif [[ -f poetry.lock ]]; then
+      log_status "creating .venv via poetry install"
+      poetry install
+    else
+      log_status "creating .venv via uv venv"
+      uv venv
+    fi
+  fi
+
+  # Activate: add to PATH and export VIRTUAL_ENV
+  if [[ -d "$venv/bin" ]]; then
+    PATH_add "$venv/bin"
+  elif [[ -d "$venv/Scripts" ]]; then
+    # Windows/MSYS2 compatibility
+    PATH_add "$venv/Scripts"
+  fi
+
+  export VIRTUAL_ENV="$venv"
+  unset PYTHONHOME
+}
+
+# Keep layout_uv as alias for backwards compatibility
 layout_uv() {
-	if [[ -d ".venv" ]]; then
-		VIRTUAL_ENV="$(pwd)/.venv"
-	fi
-
-	if [[ -z $VIRTUAL_ENV || ! -d $VIRTUAL_ENV ]]; then
-		log_status "No virtual environment exists. Executing \`uv venv\` to create one."
-		uv venv
-		VIRTUAL_ENV="$(pwd)/.venv"
-	fi
-
-	if [ -d ".venv/bin" ]; then
-		PATH_add .venv/bin
-	elif [ -d ".venv/Scripts" ]; then
-		PATH_add .venv/Scripts
-	fi
-	export UV_ACTIVE=1 # or VENV_ACTIVE=1
-	export VIRTUAL_ENV
+  layout_python
 }

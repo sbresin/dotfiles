@@ -263,6 +263,11 @@ in
             # pre-commit install --hook-type pre-push
             # pre-commit install --hook-type commit-msg
           fi
+
+          # Warn if python project lacks .envrc for venv activation
+          if [ -f pyproject.toml ] && [ ! -f .envrc ]; then
+            echo "🐍 python project without .envrc — run: echo 'layout python' > .envrc && direnv allow"
+          fi
       '';
   };
 

@@ -4,3 +4,7 @@
 .playwright-mcp
 .worktrees
 .opencode
+.envrc
+.direnv
+.superpowers/
+docs/superpowers/
