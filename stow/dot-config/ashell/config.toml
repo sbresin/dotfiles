@@ -49,6 +49,7 @@ center = []
 # The modules that will be displayed on the right side of the status bar
 # The nested modules array will form a group sharing the same element in the status bar
 right = [
+	"AgentIndicator",
 	"RageLimit",
 	"Tray",
 	"SystemInfo",
@@ -206,6 +207,12 @@ command = "true"
 listen_cmd = "python3 ~/.config/ashell/scripts/gpu-usage-listen.py"
 icons.'intel.*' = "󰍛"
 alert = "^.*(warn|hot)$"
+
+[[CustomModule]]
+name = "AgentIndicator"
+type = "Text"
+listen_cmd = "~/.local/bin/tmux-sessions indicator --listen"
+alert = "question|error|done"
 
 # Settings module configuration
 [settings]

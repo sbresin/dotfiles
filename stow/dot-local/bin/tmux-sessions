@@ -11,7 +11,7 @@ Queries tmux sessions and enriches each with:
 Subcommands:
     tmux-sessions list          ANSI-coloured lines for an fzf picker
     tmux-sessions indicator     Compact tmux status-bar segment (highest severity)
-    tmux-sessions switch LINE   Switch to the opencode window in session from LINE
+    tmux-sessions switch LINE   Switch to the opencode pane in session from LINE
     tmux-sessions preview LINE  Capture the opencode pane for fzf preview
 """
 
@@ -20,13 +20,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 
 # ── Constants ────────────────────────────────────────────────────────
@@ -34,6 +37,13 @@ from typing import Optional
 OPENCODE_STATE_DIR = Path(
     os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 ) / "opencode" / "session-state"
+# Owned by this script: when the user last switched to each OpenCode session
+OPENCODE_SEEN_DIR = OPENCODE_STATE_DIR / "seen"
+# Pane options set by the session-state TUI plugin
+PANE_OPTION_PROJECT = "@opencode_project"
+PANE_OPTION_DIRECTORY = "@opencode_directory"
+PANE_OPTION_SESSION = "@opencode_session"
+GLOBAL_PROJECT = "global"
 BKT_TTL = "5m"
 
 # OpenCode state priority for indicator rendering (higher = more severe)
@@ -50,6 +60,18 @@ OC_WITHIN_TIER = {"question": 3, "error": 2, "done": 1, "running": 1, "idle": 0}
 
 # Nerd font icon for opencode
 OC_ICON = "󱜙"
+
+# Poll interval for --listen mode (seconds)
+INDICATOR_POLL_INTERVAL = 5
+
+# State abbreviations for JSON indicator output
+OC_STATE_ABBREV = {
+    "idle": "",
+    "running": "..",
+    "done": "✓",
+    "question": "?",
+    "error": "!",
+}
 
 
 # ── Rose Pine colours (true-colour ANSI) ─────────────────────────────
@@ -162,6 +184,8 @@ class OpenCodeRuntimeState:
     title: str = ""
     time_updated: int = 0
     server_url: str = ""
+    project_id: str = ""
+    finished_at: int = 0
 
 
 def _prefer_runtime_state(candidate: OpenCodeRuntimeState, current: OpenCodeRuntimeState) -> bool:
@@ -187,11 +211,22 @@ def _prefer_runtime_state(candidate: OpenCodeRuntimeState, current: OpenCodeRunt
 # ── Tmux queries ─────────────────────────────────────────────────────
 
 @dataclass
+class OpenCodePane:
+    """A tmux pane running an OpenCode TUI."""
+    pane_id: str
+    window_index: str
+    project_id: str  # "" when the TUI plugin hasn't advertised itself
+    directory: str
+    session_id: str = ""  # OpenCode session the TUI currently shows
+
+
+@dataclass
 class TmuxSession:
     name: str
     path: str
     last_activity: int
     windows: list[dict[str, str]]
+    oc_panes: list[OpenCodePane] = field(default_factory=list)
 
 
 def tmux_all_sessions() -> list[TmuxSession]:
@@ -244,12 +279,63 @@ def tmux_all_sessions() -> list[TmuxSession]:
                     }
                 )
 
+    for session_name, pane in _list_opencode_panes():
+        if session_name in sessions:
+            sessions[session_name].oc_panes.append(pane)
+
     return list(sessions.values())
 
 
-def session_has_opencode(windows: list[dict[str, str]]) -> bool:
+def _list_opencode_panes() -> list[tuple[str, OpenCodePane]]:
+    """Find every pane running an OpenCode TUI, with its advertised project."""
+    result = subprocess.run(
+        [
+            "tmux",
+            "list-panes",
+            "-a",
+            "-F",
+            "\t".join([
+                "#{session_name}",
+                "#{window_index}",
+                "#{pane_id}",
+                "#{pane_current_command}",
+                "#{pane_current_path}",
+                "#{" + PANE_OPTION_PROJECT + "}",
+                "#{" + PANE_OPTION_DIRECTORY + "}",
+                "#{" + PANE_OPTION_SESSION + "}",
+            ]),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    if result.returncode != 0:
+        return []
+
+    panes: list[tuple[str, OpenCodePane]] = []
+    for line in result.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 8:
+            continue
+        session_name, window_index, pane_id, command, path, project_id, directory, oc_session = parts
+        if not project_id and command != "opencode":
+            continue
+        panes.append((
+            session_name,
+            OpenCodePane(
+                pane_id=pane_id,
+                window_index=window_index,
+                project_id=project_id,
+                directory=_canonical_path(directory or path),
+                session_id=oc_session,
+            ),
+        ))
+    return panes
+
+
+def session_has_opencode(ts: TmuxSession) -> bool:
     """Check if any pane in the session is running opencode."""
-    return any(w["command"] == "opencode" for w in windows)
+    return bool(ts.oc_panes)
 
 
 def session_cwd(session_path: str, windows: list[dict[str, str]]) -> str:
@@ -316,18 +402,23 @@ def _load_opencode_runtime_states() -> list[OpenCodeRuntimeState]:
 
             title = data.get("title", "")
             time_updated = data.get("time_updated", updated_at)
+            if not isinstance(time_updated, int):
+                time_updated = updated_at
             server_url = data.get("server_url", "")
+            project_id = data.get("project_id", "")
 
             states.append(
                 OpenCodeRuntimeState(
                     session_id=session_id,
                     directory=_canonical_path(directory),
                     worktree=_canonical_path(worktree),
-                    state=state,
+                    state=_derive_state(session_id, state, _finished_at(data, time_updated)),
                     updated_at=updated_at,
                     title=title if isinstance(title, str) else "",
-                    time_updated=time_updated if isinstance(time_updated, int) else updated_at,
+                    time_updated=time_updated,
                     server_url=server_url if isinstance(server_url, str) else "",
+                    project_id=project_id if isinstance(project_id, str) else "",
+                    finished_at=_finished_at(data, time_updated),
                 )
             )
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
@@ -336,20 +427,64 @@ def _load_opencode_runtime_states() -> list[OpenCodeRuntimeState]:
     return states
 
 
+def _finished_at(data: dict, time_updated: int) -> int:
+    """When the session last finished a run (ms), 0 if never.
+
+    Files from older plugin versions only carry state "done"; treat their
+    last update as the finish time.
+    """
+    finished = data.get("finished_at")
+    if isinstance(finished, int):
+        return finished
+    return time_updated if data.get("state") == "done" else 0
+
+
+def _seen_at(session_id: str) -> int:
+    """When the user last switched to this session via the picker (ms)."""
+    try:
+        return int((OPENCODE_SEEN_DIR / session_id).read_text().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def _mark_seen(session_id: str) -> None:
+    try:
+        OPENCODE_SEEN_DIR.mkdir(parents=True, exist_ok=True)
+        (OPENCODE_SEEN_DIR / session_id).write_text(f"{int(time.time() * 1000)}\n")
+    except OSError:
+        pass
+
+
+def _derive_state(session_id: str, state: str, finished_at: int) -> str:
+    """Idle sessions that finished since the user last switched to them are done."""
+    if state == "done":
+        state = "idle"
+    if state == "idle" and finished_at > _seen_at(session_id):
+        return "done"
+    return state
+
+
 def _today_cutoff_ms() -> int:
     """Midnight local time today, as milliseconds since epoch."""
     return int(datetime.today().replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
 
 
 def _is_server_alive(server_url: str, timeout: float = 0.5) -> bool:
-    """Check if an OpenCode server is responding."""
+    """Check if an OpenCode server is responding.
+    
+    V2 servers require auth but return 401 when alive.
+    V1 servers return 200 on /session.
+    """
     from urllib.request import Request, urlopen
-    from urllib.error import URLError
+    from urllib.error import URLError, HTTPError
 
     try:
         req = Request(f"{server_url.rstrip('/')}/session", headers={"Accept": "application/json"})
         with urlopen(req, timeout=timeout) as resp:
             return resp.status == 200
+    except HTTPError as e:
+        # 401 Unauthorized means the server IS alive (V2 requires auth)
+        return e.code == 401
     except (URLError, OSError, ValueError):
         return False
 
@@ -426,19 +561,59 @@ def _load_session_state(session_id: str) -> Optional[dict]:
 
 # ── OpenCode API helpers ─────────────────────────────────────────────
 
-def _api_get(server_url: str, path: str, timeout: float = 2.0) -> Optional[dict | list]:
-    """Make a GET request to the opencode API."""
-    from urllib.request import Request, urlopen
-    from urllib.error import URLError
-
-    url = f"{server_url.rstrip('/')}{path}"
+def _get_v2_service_info() -> tuple[Optional[str], Optional[str]]:
+    """Get the V2 service URL and password from state file."""
+    state_file = Path.home() / ".local" / "state" / "opencode" / "service-prod.json"
     try:
-        req = Request(url, headers={"Accept": "application/json"})
-        with urlopen(req, timeout=timeout) as resp:
-            if resp.status == 200:
-                return json.loads(resp.read().decode())
-    except (URLError, OSError, json.JSONDecodeError, ValueError):
-        pass
+        data = json.loads(state_file.read_text())
+        return data.get("url"), data.get("password")
+    except (OSError, json.JSONDecodeError):
+        return None, None
+
+
+def _api_get(server_url: str, path: str, timeout: float = 2.0) -> Optional[dict | list]:
+    """Make a GET request to the opencode API.
+    
+    V2 servers use /api prefix and require Basic auth.
+    V1 servers use root paths and don't require auth.
+    We check if this is a V2 server before trying V2 API.
+    """
+    import base64
+    from urllib.request import Request, urlopen
+    from urllib.error import URLError, HTTPError
+
+    base = server_url.rstrip('/')
+    v2_url, v2_password = _get_v2_service_info()
+    
+    # Only use V2 API if this server matches the V2 service URL
+    is_v2_server = v2_url and base == v2_url.rstrip('/')
+    
+    if is_v2_server and v2_password:
+        auth = base64.b64encode(f"opencode:{v2_password}".encode()).decode("ascii")
+        try:
+            req = Request(f"{base}/api{path}", headers={
+                "Accept": "application/json",
+                "Authorization": f"Basic {auth}",
+            })
+            with urlopen(req, timeout=timeout) as resp:
+                if resp.status == 200:
+                    result = json.loads(resp.read().decode())
+                    # V2 wraps response in {"data": ...}
+                    if isinstance(result, dict) and "data" in result:
+                        return result["data"]
+                    return result
+        except (URLError, HTTPError, OSError, json.JSONDecodeError, ValueError):
+            pass
+    else:
+        # V1 API (no /api prefix, no auth)
+        try:
+            req = Request(f"{base}{path}", headers={"Accept": "application/json"})
+            with urlopen(req, timeout=timeout) as resp:
+                if resp.status == 200:
+                    return json.loads(resp.read().decode())
+        except (URLError, OSError, json.JSONDecodeError, ValueError):
+            pass
+    
     return None
 
 
@@ -583,7 +758,8 @@ def _render_tool_part(part: dict, c: _Colours) -> Optional[str]:
     if part.get("type") != "tool":
         return None
 
-    tool = part.get("tool", "unknown")
+    # V1 uses "tool", V2 uses "name"
+    tool = part.get("tool") or part.get("name") or "unknown"
     state = part.get("state", {})
     status = state.get("status", "pending")
 
@@ -620,11 +796,26 @@ def _render_message(msg: dict, c: _Colours, width: int) -> list[str]:
     User messages: iris border ┃, overlay background, 1 cell padding
                    Box width adapts to content (like opencode)
     Assistant messages: no border, indented to align
+    
+    Handles both V1 format (info.role, parts) and V2 format (type, content).
     """
     lines: list[str] = []
-    info = msg.get("info", {})
-    parts = msg.get("parts", [])
-    role = info.get("role", "unknown")
+    
+    # V2 format: type at top level, content array
+    # V1 format: info.role, parts array
+    if "type" in msg:
+        # V2 format
+        role = msg.get("type", "unknown")
+        parts = msg.get("content", [])
+        # V2 user messages have "text" field directly, not content array
+        if role == "user" and "text" in msg:
+            parts = [{"type": "text", "text": msg["text"]}]
+    else:
+        # V1 format
+        info = msg.get("info", {})
+        parts = msg.get("parts", [])
+        role = info.get("role", "unknown")
+    
     is_user = role == "user"
 
     # Collect content lines first (without trailing resets for user messages)
@@ -772,82 +963,63 @@ def _render_session_preview(
     return "\n".join(lines)
 
 
-def _dismiss_done_session(state: OpenCodeRuntimeState) -> None:
-    """Dismiss a done session by rewriting its state file to idle and
-    leaving a .dismiss marker for the plugin to clear its in-memory set.
-    """
-    try:
-        OPENCODE_STATE_DIR.mkdir(parents=True, exist_ok=True)
-
-        # Rewrite the state file directly for immediate effect
-        idle_data = json.dumps({
-            "version": 2,
-            "session_id": state.session_id,
-            "directory": state.directory,
-            "worktree": state.worktree,
-            "state": "idle",
-            "title": state.title,
-            "time_updated": state.time_updated,
-            "updated_at": state.updated_at,
-            "server_url": state.server_url,
-        })
-        state_path = OPENCODE_STATE_DIR / f"{state.session_id}.json"
-        state_path.write_text(idle_data + "\n")
-
-        # Also leave a .dismiss marker so the plugin clears doneSessions
-        (OPENCODE_STATE_DIR / f"{state.session_id}.dismiss").touch()
-    except OSError:
-        pass
+def _find_tmux_session(session_name: str) -> Optional[TmuxSession]:
+    return next((s for s in tmux_all_sessions() if s.name == session_name), None)
 
 
-def _dismiss_done_for_tmux_session(session_name: str) -> None:
-    """Dismiss all done OpenCode sessions matching a tmux session's directory."""
-    sessions = tmux_all_sessions()
-    target = next((s for s in sessions if s.name == session_name), None)
+def _mark_tmux_session_seen(session_name: str) -> None:
+    """Mark every done OpenCode session owned by a tmux session as seen."""
+    target = _find_tmux_session(session_name)
     if not target:
         return
-
-    cwd = session_cwd(target.path, target.windows)
-    gi = git_info(cwd)
-    lookup_dir = _canonical_path(gi.root if gi else cwd)
-
-    for state in _load_opencode_runtime_states():
-        if state.state not in ("done", "error"):
-            continue
-        if _canonical_path(state.directory) == lookup_dir or _canonical_path(state.worktree) == lookup_dir:
-            _dismiss_done_session(state)
+    for oc in enrich_sessions([target])[0].opencode_sessions:
+        if oc.state in ("done", "error"):
+            _mark_seen(oc.session_id)
 
 
-def _select_opencode_session(session_id: str) -> bool:
-    """Tell the opencode TUI to switch to the given session via its HTTP API.
+def _target_pane(session_name: str, session_id: str) -> Optional[OpenCodePane]:
+    """Pick the pane in the tmux session whose TUI owns the OpenCode session.
 
-    Looks up the server_url from the session's runtime state file and
-    POSTs a tui.session.select event.  Returns True if successful.
+    Falls back to the first OpenCode pane when ownership can't be determined;
+    the TUI plugin itself refuses sessions from other projects.
     """
+    target = _find_tmux_session(session_name)
+    if not target or not target.oc_panes:
+        return None
+    state = next((s for s in _load_opencode_runtime_states() if s.session_id == session_id), None)
+    if state:
+        for pane in target.oc_panes:
+            if _pane_owns(pane, state):
+                return pane
+    return target.oc_panes[0]
+
+
+def _select_opencode_session(session_id: str, pane_id: str) -> bool:
+    """Tell the TUI in the given tmux pane to open the session.
+
+    Calls the session-state plugin's RPC on the shared V2 service. The
+    resulting event reaches every TUI, but only the one running in
+    pane_id acts on it.
+    """
+    import base64
     from urllib.request import Request, urlopen
-    from urllib.error import URLError
+    from urllib.error import URLError, HTTPError
 
-    state_path = OPENCODE_STATE_DIR / f"{session_id}.json"
-    try:
-        data = json.loads(state_path.read_text())
-        server_url = data.get("server_url", "")
-    except (OSError, json.JSONDecodeError):
+    url, password = _get_v2_service_info()
+    if not url or not password:
         return False
 
-    if not server_url:
-        return False
-
-    url = f"{server_url.rstrip('/')}/tui/publish"
-    payload = json.dumps({
-        "type": "tui.session.select",
-        "properties": {"sessionID": session_id},
-    }).encode()
-
+    auth = base64.b64encode(f"opencode:{password}".encode()).decode("ascii")
+    payload = json.dumps({"input": {"sessionID": session_id, "pane": pane_id}}).encode()
+    req = Request(
+        f"{url.rstrip('/')}/api/rpc/session-state/select",
+        data=payload,
+        headers={"Content-Type": "application/json", "Authorization": f"Basic {auth}"},
+    )
     try:
-        req = Request(url, data=payload, headers={"Content-Type": "application/json"})
         with urlopen(req, timeout=2) as resp:
             return resp.status == 200
-    except (URLError, OSError, ValueError):
+    except (URLError, HTTPError, OSError, ValueError):
         return False
 
 
@@ -904,22 +1076,43 @@ def _worst_state(sessions: list[OpenCodeRuntimeState]) -> Optional[str]:
     )
 
 
-def _find_opencode_server_for_path(
-    path: str,
-    oc_by_server: dict[str, list[OpenCodeRuntimeState]],
-) -> Optional[str]:
-    """Find the OpenCode server URL whose sessions match the given path.
+def _path_within(candidate: str, root: str) -> bool:
+    """True when candidate is root itself or lives under it (separator-aware)."""
+    return candidate == root or candidate.startswith(root.rstrip("/") + "/")
 
-    Checks if any session's directory or worktree starts with the given path,
-    which handles both direct matches and git worktrees under .worktrees/.
+
+def _pane_owns(pane: OpenCodePane, s: OpenCodeRuntimeState) -> bool:
+    """Whether the TUI in this pane owns the OpenCode session.
+
+    The TUI plugin advertises its project on the pane, so ownership is an
+    exact project match. The pseudo-project "global" has no checkout and
+    matches by directory. Panes whose TUI hasn't advertised a project fall
+    back to path matching.
     """
-    canonical = _canonical_path(path)
-    for server_url, sessions in oc_by_server.items():
-        for s in sessions:
-            # Check if session dir is under the tmux session's path
-            if s.directory.startswith(canonical) or s.worktree.startswith(canonical):
-                return server_url
-    return None
+    if pane.project_id == GLOBAL_PROJECT:
+        return s.project_id == GLOBAL_PROJECT and s.directory == pane.directory
+    if pane.project_id:
+        return s.project_id == pane.project_id
+    return _path_within(s.directory, pane.directory) or _path_within(s.worktree, pane.directory)
+
+
+def _opencode_sessions_for_panes(
+    panes: list[OpenCodePane],
+    oc_by_server: dict[str, list[OpenCodeRuntimeState]],
+) -> list[OpenCodeRuntimeState]:
+    """Collect sessions owned by any of the given OpenCode TUI panes.
+
+    Sessions are gathered across all live servers: V2 runs a single shared
+    server for every project, so a server alone doesn't identify a TUI.
+    """
+    matched = [
+        s
+        for sessions in oc_by_server.values()
+        for s in sessions
+        if any(_pane_owns(p, s) for p in panes)
+    ]
+    matched.sort(key=lambda s: (-OC_PRIORITY.get(s.state, -1), -s.time_updated))
+    return matched
 
 
 def enrich_sessions(
@@ -932,7 +1125,7 @@ def enrich_sessions(
 
     for ts in tmux_sessions:
         cwd = session_cwd(ts.path, ts.windows)
-        has_oc = session_has_opencode(ts.windows)
+        has_oc = session_has_opencode(ts)
         gi = git_info(cwd)
 
         info = {
@@ -941,6 +1134,7 @@ def enrich_sessions(
             "git_root": gi.root if gi else None,
             "branch": gi.branch if gi else None,
             "has_opencode": has_oc,
+            "oc_panes": ts.oc_panes,
             "last_activity": ts.last_activity,
         }
         enriched.append(info)
@@ -972,10 +1166,7 @@ def enrich_sessions(
     # Step 4: Build final SessionInfo objects
     result: list[SessionInfo] = []
     for info in enriched:
-        # Find the OpenCode server whose sessions match this tmux session's path
-        lookup_path = info["git_root"] or info["directory"]
-        server_url = _find_opencode_server_for_path(lookup_path, oc_by_server)
-        oc_sessions = oc_by_server.get(server_url, []) if server_url else []
+        oc_sessions = _opencode_sessions_for_panes(info["oc_panes"], oc_by_server)
 
         result.append(
             SessionInfo(
@@ -986,7 +1177,7 @@ def enrich_sessions(
                 opencode_state=_worst_state(oc_sessions) if info["has_opencode"] else None,
                 last_activity=info["last_activity"],
                 pr=pr_results.get(info["name"]),
-                opencode_sessions=oc_sessions if info["has_opencode"] else [],
+                opencode_sessions=oc_sessions,
             )
         )
 
@@ -1189,6 +1380,42 @@ def format_indicator(sessions: list[SessionInfo]) -> str:
     return f"#[fg={colour}]{OC_ICON}{count_str}#[fg=default]"
 
 
+def format_indicator_json(sessions: list[SessionInfo]) -> str:
+    """Format a waybar-compatible JSON line for ashell.
+
+    Output format: {"text": "󱜙 2 !", "alt": "error"}
+    - text: icon + optional count + state abbreviation
+    - alt: worst state name (for alert regex matching)
+    """
+    # Collect states for sessions that actually have opencode running
+    states: list[str] = []
+    for s in sessions:
+        if s.has_opencode and s.opencode_state:
+            states.append(s.opencode_state)
+
+    if not states:
+        return json.dumps({"text": "", "alt": "idle"})
+
+    # Find highest severity
+    worst = max(states, key=lambda st: OC_PRIORITY.get(st, -1))
+    count = len(states)
+    abbrev = OC_STATE_ABBREV.get(worst, "")
+
+    # Build text: icon + count (if >1) + state abbrev
+    # Extra space after icon needed for ashell rendering
+    parts: list[str] = []
+    if count > 1:
+        parts.append(str(count))
+    if abbrev:
+        parts.append(abbrev)
+
+    if parts:
+        text = OC_ICON + "  " + " ".join(parts)
+    else:
+        text = OC_ICON + " "
+    return json.dumps({"text": text, "alt": worst})
+
+
 # ── Commands ─────────────────────────────────────────────────────────
 
 def cmd_list(args: argparse.Namespace) -> None:
@@ -1205,15 +1432,46 @@ def cmd_list(args: argparse.Namespace) -> None:
 
 
 def cmd_indicator(args: argparse.Namespace) -> None:
-    """Print a compact tmux status bar indicator."""
-    raw_sessions = tmux_all_sessions()
-    if not raw_sessions:
-        return
+    """Print a compact status bar indicator.
 
-    sessions = enrich_sessions(raw_sessions, include_pr=False)
-    output = format_indicator(sessions)
-    if output:
-        print(output, end="")
+    With --listen, continuously outputs JSON lines for ashell.
+    Without flags, outputs a single tmux-formatted line.
+    """
+    if getattr(args, "listen", False):
+        _run_indicator_listen(getattr(args, "interval", INDICATOR_POLL_INTERVAL))
+    else:
+        raw_sessions = tmux_all_sessions()
+        if not raw_sessions:
+            return
+
+        sessions = enrich_sessions(raw_sessions, include_pr=False)
+        output = format_indicator(sessions)
+        if output:
+            print(output, end="")
+
+
+def _run_indicator_listen(interval: int) -> None:
+    """Continuously fetch and output JSON indicator lines.
+
+    Responds to SIGUSR1 by immediately re-fetching.
+    """
+    wake_event = threading.Event()
+
+    def _handle_sigusr1(signum: int, frame: Any) -> None:
+        wake_event.set()
+
+    signal.signal(signal.SIGUSR1, _handle_sigusr1)
+
+    while True:
+        try:
+            raw_sessions = tmux_all_sessions()
+            sessions = enrich_sessions(raw_sessions, include_pr=False) if raw_sessions else []
+            print(format_indicator_json(sessions), flush=True)
+        except Exception:
+            print(json.dumps({"text": "?", "alt": "error"}), flush=True)
+
+        wake_event.wait(timeout=interval)
+        wake_event.clear()
 
 
 def _extract_session_name(raw: str) -> str:
@@ -1250,76 +1508,76 @@ def _extract_opencode_session_id(raw: str) -> Optional[str]:
     return None
 
 
-def _find_opencode_window(session_name: str) -> Optional[str]:
-    """Return the window index running opencode in the given session."""
-    result = subprocess.run(
-        [
-            "tmux",
-            "list-windows",
-            "-t",
-            session_name,
-            "-F",
-            "#{window_index}\t#{pane_current_command}",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=5,
-    )
-    if result.returncode != 0:
-        return None
-    for line in result.stdout.strip().splitlines():
-        parts = line.split("\t", 1)
-        if len(parts) == 2 and parts[1] == "opencode":
-            return parts[0]
+def _find_opencode_pane(session_name: str) -> Optional[OpenCodePane]:
+    """Return the first pane running opencode in the given session."""
+    target = _find_tmux_session(session_name)
+    if target and target.oc_panes:
+        return target.oc_panes[0]
     return None
 
 
+def _focus_pane(pane_id: str) -> None:
+    """Make the pane active in its window and switch the client to it."""
+    subprocess.run(["tmux", "select-window", "-t", pane_id], timeout=5)
+    subprocess.run(["tmux", "select-pane", "-t", pane_id], timeout=5)
+    subprocess.run(["tmux", "switch-client", "-t", pane_id], timeout=5)
+
+
 def cmd_switch(args: argparse.Namespace) -> None:
-    """Switch to the opencode window in the given tmux session.
+    """Switch to the opencode pane in the given tmux session.
 
     If the selected line is a session detail line (has a session ID in
-    the third tab field), also tell the opencode TUI to navigate to
-    that specific session via its HTTP API.
+    the third tab field), tell only the TUI that owns that session to
+    open it, and mark just that session as seen.
     """
     session_name = _extract_session_name(args.session)
     if not session_name:
         return
 
-    # If a specific opencode session was selected, switch to it in the TUI
     oc_session_id = _extract_opencode_session_id(args.session)
     if oc_session_id:
-        _select_opencode_session(oc_session_id)
+        pane = _target_pane(session_name, oc_session_id)
+        if pane:
+            _select_opencode_session(oc_session_id, pane.pane_id)
+            _focus_pane(pane.pane_id)
+        else:
+            subprocess.run(["tmux", "switch-client", "-t", session_name], timeout=5)
+        _mark_seen(oc_session_id)
+        return
 
-    window = _find_opencode_window(session_name)
-    if window:
-        subprocess.run(
-            ["tmux", "switch-client", "-t", f"{session_name}:{window}"],
-            timeout=5,
-        )
+    pane = _find_opencode_pane(session_name)
+    if pane:
+        _focus_pane(pane.pane_id)
+        if pane.session_id:
+            _mark_seen(pane.session_id)
     else:
         subprocess.run(["tmux", "switch-client", "-t", session_name], timeout=5)
 
-    _dismiss_done_for_tmux_session(session_name)
-
-
-def cmd_seen(args: argparse.Namespace) -> None:
-    """Dismiss done state for all OpenCode sessions in the given tmux session."""
-    _dismiss_done_for_tmux_session(args.session)
-
 
 def cmd_dismiss(args: argparse.Namespace) -> None:
-    """Dismiss done state without switching to the session."""
-    session_name = _extract_session_name(args.session)
-    if not session_name:
+    """Dismiss done state without switching.
+
+    On a session detail line, dismisses that session; on a header line,
+    every done session in the tmux session.
+    """
+    oc_session_id = _extract_opencode_session_id(args.session)
+    if oc_session_id:
+        _mark_seen(oc_session_id)
         return
-    _dismiss_done_for_tmux_session(session_name)
+    session_name = _extract_session_name(args.session)
+    if session_name:
+        _mark_tmux_session_seen(session_name)
 
 
 def cmd_select(args: argparse.Namespace) -> None:
-    """Switch the opencode TUI to a specific session (no tmux switch)."""
+    """Switch the owning opencode TUI to a specific session (no tmux switch)."""
+    session_name = _extract_session_name(args.session)
     oc_session_id = _extract_opencode_session_id(args.session)
-    if oc_session_id:
-        _select_opencode_session(oc_session_id)
+    if not session_name or not oc_session_id:
+        return
+    pane = _target_pane(session_name, oc_session_id)
+    if pane:
+        _select_opencode_session(oc_session_id, pane.pane_id)
 
 
 def cmd_preview(args: argparse.Namespace) -> None:
@@ -1336,12 +1594,9 @@ def cmd_preview(args: argparse.Namespace) -> None:
         if not session_name:
             return
 
-        # Try opencode window first, fall back to current window
-        window = _find_opencode_window(session_name)
-        if window:
-            target = f"{session_name}:{window}"
-        else:
-            target = session_name
+        # Try opencode pane first, fall back to current window
+        oc_pane = _find_opencode_pane(session_name)
+        target = oc_pane.pane_id if oc_pane else session_name
 
         # Get pane height to calculate the start line for bottom capture
         height_result = subprocess.run(
@@ -1393,7 +1648,12 @@ def cmd_preview(args: argparse.Namespace) -> None:
     height = int(os.environ.get("FZF_PREVIEW_LINES", "40"))
 
     c = _Colours(enabled=True)
-    runtime_state = state.get("state", "idle")
+    time_updated = state.get("time_updated", 0)
+    runtime_state = _derive_state(
+        oc_session_id,
+        state.get("state", "idle"),
+        _finished_at(state, time_updated if isinstance(time_updated, int) else 0),
+    )
 
     output = _render_session_preview(
         session_info, messages, api_status, runtime_state, c, width, height
@@ -1421,16 +1681,24 @@ def main() -> None:
         help="Skip GitHub PR lookups for fast initial rendering",
     )
 
-    sub.add_parser("indicator", help="Compact tmux status bar segment")
+    indicator_parser = sub.add_parser("indicator", help="Compact tmux status bar segment")
+    indicator_parser.add_argument(
+        "--listen",
+        action="store_true",
+        help="continuously output JSON lines (for ashell listen_cmd)",
+    )
+    indicator_parser.add_argument(
+        "--interval",
+        type=int,
+        default=INDICATOR_POLL_INTERVAL,
+        help=f"poll interval in seconds for --listen (default: {INDICATOR_POLL_INTERVAL})",
+    )
 
-    switch_parser = sub.add_parser("switch", help="Switch to opencode window in a session")
+    switch_parser = sub.add_parser("switch", help="Switch to opencode pane in a session")
     switch_parser.add_argument("session", help="Raw fzf line or session name")
 
     preview_parser = sub.add_parser("preview", help="Capture opencode pane for fzf preview")
     preview_parser.add_argument("session", help="Raw fzf line or session name")
-
-    seen_parser = sub.add_parser("seen", help="Dismiss done state for a tmux session")
-    seen_parser.add_argument("session", help="Tmux session name")
 
     dismiss_parser = sub.add_parser("dismiss", help="Dismiss done state from fzf picker")
     dismiss_parser.add_argument("session", help="Raw fzf line or session name")
@@ -1448,8 +1716,6 @@ def main() -> None:
         cmd_switch(args)
     elif args.command == "preview":
         cmd_preview(args)
-    elif args.command == "seen":
-        cmd_seen(args)
     elif args.command == "dismiss":
         cmd_dismiss(args)
     elif args.command == "select":
