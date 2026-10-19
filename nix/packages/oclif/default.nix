@@ -10,13 +10,13 @@
 }:
 stdenv.mkDerivation rec {
   pname = "oclif";
-  version = "5.0.0";
+  version = "6.0.10";
 
   src = fetchFromGitHub {
     owner = "oclif";
     repo = "oclif";
     rev = "refs/tags/${version}";
-    hash = "sha256-lhs01sqj57LXJJQ1sRTgeQ8rxUmsYOC+M7gnsXk1Jho=";
+    hash = "sha256-greIeeLza7sMCa0BZbfpN3QNAhJIugMoabBWXnKfZ6Q=";
   };
 
   nativeBuildInputs = [
@@ -28,7 +28,7 @@ stdenv.mkDerivation rec {
 
   yarnOfflineCache = fetchYarnDeps {
     yarnLock = "${src}/yarn.lock";
-    hash = "sha256-5+RXM7M62EVh2440iSPnBukEqxXwAro6gY7Eck264RY=";
+    hash = "sha256-kdbNRIlJvkby1xSV1EuZ94A3VdI+nO6aq5FZuV4tvs4=";
   };
 
   configurePhase = ''

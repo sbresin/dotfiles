@@ -18,13 +18,13 @@
 }:
 let
   pname = "es-de";
-  version = "3.4.1";
+  version = "3.5.0";
 in
 stdenv.mkDerivation {
   inherit pname version;
   src = fetchzip {
     url = "https://gitlab.com/es-de/emulationstation-de/-/archive/v${version}/emulationstation-de-v${version}.tar.gz";
-    hash = "sha256-MVmJIdxwEG3wgvwbhuIEYCxKaYss/3hq9xszGLjZ1Xw=";
+    hash = "sha256-MFCLE8RnpvSAYY4UhJ+uwdIlhlyJsiLjSUUAJrNgd1c=";
   };
 
   nativeBuildInputs = [

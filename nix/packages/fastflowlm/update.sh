@@ -25,7 +25,7 @@ tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 cp -r "$src/third_party/tokenizers-cpp/rust/"* "$tmpdir/"
 chmod -R u+w "$tmpdir"
-cargo generate-lockfile --manifest-path "$tmpdir/Cargo.toml"
+nix shell nixpkgs#cargo -c cargo generate-lockfile --manifest-path "$tmpdir/Cargo.toml"
 cp "$tmpdir/Cargo.lock" nix/packages/fastflowlm/Cargo.lock
 
 echo "fastflowlm updated to $latest (Cargo.lock regenerated)"

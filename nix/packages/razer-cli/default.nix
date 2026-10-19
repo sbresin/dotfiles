@@ -5,12 +5,12 @@
 }:
 pkgs.python3Packages.buildPythonApplication rec {
   pname = "razer-cli";
-  version = "2.3.1";
+  version = "2.3.2";
 
   src = pkgs.fetchPypi {
     pname = "razer_cli";
     inherit version;
-    hash = "sha256-A4FYdgpaieZkHBVC/EMy0G7ryynMqcTNSvwRKHuP54U=";
+    hash = "sha256-MWFQrsopWoVQJjs47FDzCcQlDLyHe+obwvFvYpjGsiU=";
   };
 
   pyproject = true;

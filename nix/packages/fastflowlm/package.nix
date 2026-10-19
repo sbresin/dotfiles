@@ -22,7 +22,7 @@
   xrt-plugin-amdxdna,
 }:
 let
-  version = "1.0.4";
+  version = "1.0.9";
   cargoDeps = rustPlatform.importCargoLock {
     lockFile = ./Cargo.lock;
   };
@@ -35,7 +35,7 @@ stdenv.mkDerivation {
     owner = "FastFlowLM";
     repo = "FastFlowLM";
     tag = "v${version}";
-    hash = "sha256-Cy40AwHzI2YTLQOkuh3rmwyFXQbWAf+ilCAnmwu5RPY=";
+    hash = "sha256-IzZTwdZHB2PsG6fTLxiiOy0K6b8DdXfP7aQYp2LxduQ=";
     fetchSubmodules = true;
   };
 
