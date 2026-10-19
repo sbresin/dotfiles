@@ -24,7 +24,7 @@ MANUAL_DISABLE_FLAG="$STATE_DIR/internal-monitor-manually-disabled"
 log() { echo "monitor_toggle: $*"; }
 
 enable_internal() {
-	hyprctl eval "hl.monitor({ output = '$INTERNAL_MONITOR', mode = 'preferred', position = 'auto', scale = 'auto', disabled = false })" >/dev/null
+	hyprctl eval "hl.monitor({ output = '$INTERNAL_MONITOR', mode = 'preferred', position = '-1440x0', scale = 'auto', disabled = false })" >/dev/null
 	log "internal monitor enabled ($1)"
 }
 

@@ -21,18 +21,22 @@
 -- Dell U2725QE - 4K with 10-bit, wide color gamut, VRR
 hl.monitor({
     output = "desc:Dell Inc. DELL U2725QE 2RGWPF4",
-    mode = "3840x2160@120",
+    mode = "3840x2160@120.00Hz",
     position = "0x0",
     scale = "auto",
     bitdepth = 10,
     cm = "edid",
-    vrr = 1
+    vrr = 0
 })
 
--- Internal display is left to the fallback rule below so it is always enabled
--- at startup. Disabling it here would leave zero enabled outputs whenever no
--- external monitor is attached, i.e. a black screen on boot.
--- Enable/disable is controlled via SUPER+D keybind and lid switch bindings.
+-- Internal display is never disabled here, otherwise boot without an external
+-- monitor is a black screen. Enable/disable is controlled via SUPER+D keybind
+-- and lid switch bindings.
+-- Pinned left of the origin (1440 = 2880 / scale 2) so auto-placed externals
+-- always start at x=0. With 'auto' the external lands at x=1440 and jumps to 0
+-- when the lid closes, leaving ashell/hyprpaper layers at the stale offset.
+-- Keep in sync with monitor_toggle.sh and the resume script in nix desktop.
+hl.monitor({output = "eDP-1", mode = "preferred", position = "-1440x0", scale = "auto"})
 
 -- Fallback for other/unknown monitors
 hl.monitor({output = "", mode = "preferred", position = "auto", scale = "auto"})
@@ -87,6 +91,11 @@ hl.on("hyprland.start", function()
     -- Notification daemon
     hl.exec_cmd("app2unit -s b -- swaync")
     -- Walker is managed by a systemd user service (see nix/modules/nixos/desktop)
+end)
+
+-- Reload re-applies the eDP-1 rule above (enabled); re-evaluate lid/manual state.
+hl.on("config.reloaded", function()
+    hl.exec_cmd("~/.config/hypr/scripts/monitor_toggle.sh")
 end)
 
 -- =========================
@@ -432,7 +441,7 @@ hl.bind(mainMod .. " + SHIFT + D", function()
     hl.monitor({
         output = "eDP-1",
         mode = "preferred",
-        position = "auto",
+        position = "-1440x0",
         scale = "auto",
         disabled = false
     })

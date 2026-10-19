@@ -15,6 +15,17 @@ let
   # Uses absolute Nix store paths so it works in hypridle's minimal systemd
   # environment (which lacks bash, brightnessctl, logger, etc. on PATH).
   resume-script = pkgs.writeShellScript "hypr-resume" ''
+    # monitor_toggle.sh calls hyprctl/jq/grep by name; without this it sees no
+    # monitors and falls back to "monitor state unavailable" on every resume.
+    export PATH="${
+      lib.makeBinPath [
+        pkgs.unstable.hyprland
+        pkgs.jq
+        pkgs.gnugrep
+        pkgs.coreutils
+      ]
+    }:$PATH"
+
     log() { ${pkgs.util-linux}/bin/logger -t "hypr-resume" "$*"; }
 
     log "=== Post-resume recovery starting ==="
@@ -25,21 +36,67 @@ let
       --why="Post-suspend recovery" --mode=block sleep 60 &
     log "Idle/sleep inhibited for 60s"
 
-    # 2. Force the internal display on unconditionally as a safety net.
-    #    monitor_toggle.sh may later disable it (e.g., lid closed + external),
-    #    but we always want *something* visible first.
-    ${hyprctl} eval "hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = 'auto' })" 2>/dev/null || true
-    log "Internal display force-enabled"
-
-    # 3. Restore brightness (in case brightnessctl saved a dim state)
+    # 2. Restore brightness (in case brightnessctl saved a dim state)
     ${pkgs.brightnessctl}/bin/brightnessctl -r 2>/dev/null || true
 
-    # 4. Wait for UCSI/MST DP Alt Mode renegotiation on USB-C
-    sleep 5
+    # 3. Check lid state
+    LID_STATE_FILE="/proc/acpi/button/lid/LID0/state"
+    LID_OPEN=true
+    if [[ -r "$LID_STATE_FILE" ]] && ! ${pkgs.gnugrep}/bin/grep -q "open" "$LID_STATE_FILE"; then
+      LID_OPEN=false
+    fi
+    log "Lid state: $( [[ "$LID_OPEN" == true ]] && echo open || echo closed )"
 
-    # 5. Apply proper lid/external monitor logic
-    ${pkgs.bash}/bin/bash ~/.config/hypr/scripts/monitor_toggle.sh
-    log "monitor_toggle.sh completed"
+    # 4. Helper: check if an enabled external output exists
+    has_external_output() {
+      ${hyprctl} monitors all -j 2>/dev/null \
+        | ${pkgs.jq}/bin/jq -e '[.[] | select(.name != "eDP-1" and .disabled == false)] | length > 0' \
+        >/dev/null 2>&1
+    }
+
+    # 5. Lid-aware recovery
+    if [[ "$LID_OPEN" == true ]]; then
+      # Lid open: enable internal display immediately, run monitor policy
+      ${hyprctl} eval "hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '-1440x0', scale = 'auto' })" 2>/dev/null || true
+      log "Internal display force-enabled (lid open)"
+      ${pkgs.bash}/bin/bash ~/.config/hypr/scripts/monitor_toggle.sh
+      log "monitor_toggle.sh completed (immediate)"
+
+      # Poll for dock output in background — reapply policy if it appears
+      (
+        for i in $(seq 1 24); do  # 24 × 250ms = 6s
+          sleep 0.25
+          if has_external_output; then
+            log "External output detected after ''${i}×250ms, reapplying monitor policy"
+            ${pkgs.bash}/bin/bash ~/.config/hypr/scripts/monitor_toggle.sh
+            exit 0
+          fi
+        done
+      ) &
+    else
+      # Lid closed: poll for external output before doing anything
+      log "Lid closed, polling for external output (max 6s)"
+      FOUND=false
+      for i in $(seq 1 24); do  # 24 × 250ms = 6s
+        if has_external_output; then
+          log "External output detected after ''${i}×250ms"
+          FOUND=true
+          break
+        fi
+        sleep 0.25
+      done
+
+      if [[ "$FOUND" == true ]]; then
+        ${pkgs.bash}/bin/bash ~/.config/hypr/scripts/monitor_toggle.sh
+        log "monitor_toggle.sh completed (external output ready)"
+      else
+        # Fallback: enable internal display as last resort
+        log "No external output after 6s, enabling internal display as fallback"
+        ${hyprctl} eval "hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '-1440x0', scale = 'auto' })" 2>/dev/null || true
+        ${pkgs.bash}/bin/bash ~/.config/hypr/scripts/monitor_toggle.sh
+        log "monitor_toggle.sh completed (fallback)"
+      fi
+    fi
 
     log "=== Post-resume recovery finished ==="
   '';
