@@ -80,6 +80,17 @@ in
               bluez5.enable-sbc-xq = true
               bluez5.default.rate = 44100
               bluez5.a2dp.sbc-xq.bitpool.dual-channel = 52
+              # Only register endpoints where this machine PLAYS audio / acts as
+              # the phone-side gateway. Without a local A2DP Sink endpoint, bluez
+              # never advertises an A2DP Sink SDP record, so dual-role headphones
+              # (Bose QC) cannot pick the host as the *receiving* side. On bluez
+              # 5.86 that inverted pairing left sink->state stuck in CONNECTING
+              # and every a2dp-sink connect failed with EBUSY
+              # (bluez/bluez#2280, #2381; connect ordering fixed upstream in 5.87,
+              # but this also covers device-initiated reconnects).
+              # Cost: laptop can't receive A2DP from a phone or act as a headset
+              # (hsp_hs/hfp_hf).
+              bluez5.roles = [ a2dp_source hsp_ag hfp_ag ]
             }
           '')
         ];
