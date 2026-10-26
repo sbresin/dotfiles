@@ -1,8 +1,8 @@
 { pkgs, ... }:
 let
-  version = "2.0.32";
-  srcHash = "sha256-KATNzF7z3PoUo30KC13Gm8uC6HA2a9bmJCZRfqY5D44=";
-  nodeModulesHash = "sha256-foIqeQoc/G6w/9bd7OqC6mIxyQlCgbkPQWl3aHtb1l8=";
+  version = "2.1.4";
+  srcHash = "sha256-ggL24qwcafvNzn1g0/UYk1PcHy8OJeLARZSicET10Zo=";
+  nodeModulesHash = "sha256-3c3nMY6ebAxqRugN01rdvACinbe1vIVDCpVDFR/N94M=";
 
   src = pkgs.fetchFromGitHub {
     owner = "anomalyco";
@@ -29,6 +29,13 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     pkgs.models-dev
     pkgs.writableTmpDirAsHomeHook
   ];
+
+  # Upstream's nix/opencode.nix does the same: nixpkgs bun often lags packageManager.
+  postPatch = ''
+    substituteInPlace packages/script/src/index.ts \
+      --replace-fail 'throw new Error(`This script requires bun@''${expectedBunVersionRange}' \
+                     'console.warn(`Warning: This script requires bun@''${expectedBunVersionRange}'
+  '';
 
   configurePhase = ''
     runHook preConfigure

@@ -26,10 +26,12 @@ pkgs.stdenvNoCC.mkDerivation {
     runHook preBuild
 
     export BUN_INSTALL_CACHE_DIR=$(mktemp -d)
+    # Include root dependencies so Bun resolves the same peer contexts as a normal install
+    # (otherwise @opentui/core gets duplicated and the TUI crashes; anomalyco/opencode#56856).
     bun install \
       --cpu="${bunCpu}" \
       --os="${bunOs}" \
-      --filter '!./' \
+      --filter './' \
       --filter './packages/cli' \
       --filter './packages/desktop' \
       --filter './packages/app' \
