@@ -48,6 +48,10 @@ in
       openFirewall = true;
     };
 
+    # nsncd has no cache, so nixpkgs' resolvconf hook restarting it on every
+    # resolv.conf change is pointless and trips the start limit during boot.
+    networking.resolvconf.extraConfig = lib.mkIf config.services.nscd.enableNsncd "libc_restart=true";
+
     # open ports for Packet
     networking.firewall = {
       allowedTCPPorts = [ 9300 ];
