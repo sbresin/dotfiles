@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# pr-review - Set up a PR review environment with worktree, tmux, hunk, and opencode
+#
+# Usage:
+#   pr-review 1234                                    # PR number (infers repo from cwd)
+#   pr-review https://github.com/owner/repo/pull/1234 # Full URL (works from anywhere)
+#
+# Creates:
+#   - Git worktree at <repo-root>/.worktrees/review/<pr-number>
+#   - Tmux session: review/<repo>/<pr-number>-<slug>
+#     - Window 1: opencode (focused)
+#     - Window 2: hunk diff origin/<base>...HEAD
+
+set -euo pipefail
+
+die() { echo "pr-review: $*" >&2; exit 1; }
+switch_to() { exec tmux switch-client -t "=$1"; }
+
+# Parse argument
+[[ $# -eq 1 ]] || die "usage: pr-review <pr-number-or-url>"
+arg="$1"
+
+# Extract PR number and optionally owner/repo from URL
+if [[ "$arg" =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]]; then
+  repo="${BASH_REMATCH[1]}"
+  pr_number="${BASH_REMATCH[2]}"
+elif [[ "$arg" =~ ^[0-9]+$ ]]; then
+  pr_number="$arg"
+  # Infer repo from current directory
+  repo=$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) \
+    || die "not in a GitHub repository (or gh auth issue)"
+else
+  die "invalid argument: expected PR number or GitHub PR URL"
+fi
+
+# Fetch PR metadata
+pr_json=$(gh pr view "$pr_number" --repo "$repo" --json headRefName,baseRefName,title 2>/dev/null) \
+  || die "PR #$pr_number not found in $repo (or access denied)"
+
+head_ref=$(echo "$pr_json" | jq -r .headRefName)
+base_ref=$(echo "$pr_json" | jq -r .baseRefName)
+title=$(echo "$pr_json" | jq -r .title)
+
+# Slugify title: lowercase, replace non-alphanum with dash, collapse dashes, truncate
+slug=$(echo "$title" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/--*/-/g; s/^-//; s/-$//' | cut -c1-40)
+
+# Extract short repo name (without owner)
+repo_name="${repo#*/}"
+
+# Find the local clone for this repo
+# First check if we're already in it, otherwise look in ~/workspace/
+find_repo_root() {
+  local target_repo="$1"
+  
+  # Check current directory first
+  local current_repo
+  current_repo=$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || true
+  if [[ "$current_repo" == "$target_repo" ]]; then
+    git worktree list --porcelain | head -1 | sed 's/^worktree //'
+    return 0
+  fi
+  
+  # Search in ~/workspace/ for a matching clone
+  local candidate
+  for candidate in ~/workspace/"$repo_name" ~/workspace/*; do
+    [[ -d "$candidate/.git" ]] || continue
+    local candidate_repo
+    candidate_repo=$(git -C "$candidate" remote get-url origin 2>/dev/null) || continue
+    # Check if remote URL matches (handles both HTTPS and SSH URLs)
+    if [[ "$candidate_repo" == *"$target_repo"* ]] || [[ "$candidate_repo" == *"${target_repo/\//:}"* ]]; then
+      git -C "$candidate" worktree list --porcelain | head -1 | sed 's/^worktree //'
+      return 0
+    fi
+  done
+  
+  return 1
+}
+
+main_repo=$(find_repo_root "$repo") \
+  || die "could not find local clone of $repo (check ~/workspace/)"
+[[ -d "$main_repo" ]] || die "could not determine main repository root"
+
+# Worktree and session paths
+worktree_dir="$main_repo/.worktrees/review/$pr_number"
+session_name="review/$repo_name/$pr_number-$slug"
+
+# Check for inconsistent state: session exists but worktree doesn't
+if tmux has-session -t "=$session_name" 2>/dev/null && [[ ! -d "$worktree_dir" ]]; then
+  die "session '$session_name' exists but worktree is missing — inconsistent state"
+fi
+
+# If session already exists, just switch to it
+if tmux has-session -t "=$session_name" 2>/dev/null; then
+  echo "Switching to existing session: $session_name"
+  switch_to "$session_name"
+fi
+
+# Create worktree if it doesn't exist
+if [[ ! -d "$worktree_dir" ]]; then
+  echo "Creating worktree at $worktree_dir for branch $head_ref..."
+  mkdir -p "$(dirname "$worktree_dir")"
+  git -C "$main_repo" fetch origin "$head_ref:$head_ref" --no-tags 2>/dev/null || true
+  git -C "$main_repo" worktree add "$worktree_dir" "$head_ref"
+fi
+
+# Fetch latest to ensure we have the base branch
+echo "Fetching origin..."
+git -C "$worktree_dir" fetch origin
+
+# Create tmux session with two windows
+# Window 1: opencode (default, focused)
+# Window 2: hunk diff
+echo "Creating tmux session: $session_name"
+tmux new-session -d -s "$session_name" -c "$worktree_dir" opencode
+tmux new-window -t "=$session_name" -c "$worktree_dir" "hunk diff origin/$base_ref...HEAD"
+
+# Select first window (opencode) - use {start} to handle any base-index setting
+tmux select-window -t "=$session_name:{start}"
+
+# Switch to the new session
+switch_to "$session_name"
