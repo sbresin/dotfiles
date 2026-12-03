@@ -50,6 +50,10 @@ update-xrt:
 update-xrt-plugin-amdxdna:
 	./nix/packages/xrt-plugin-amdxdna/update.sh
 
+# update fastly-bin (custom script: per-arch hashes)
+update-fastly-bin:
+	./nix/packages/fastly-bin/update.sh
+
 # update fastflowlm (custom script)
 update-fastflowlm:
 	./nix/packages/fastflowlm/update.sh

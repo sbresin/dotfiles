@@ -516,7 +516,7 @@ in
       # platform tools
       act
       caddy
-      fastly
+      pkgs.sebe.fastly-bin
       awscli2
       google-cloud-sdk
       heroku

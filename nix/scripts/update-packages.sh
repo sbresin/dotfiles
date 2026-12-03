@@ -22,6 +22,7 @@ CUSTOM_PKGS=(
   "xrt-plugin-amdxdna:./nix/packages/xrt-plugin-amdxdna/update.sh"
   "fastflowlm:./nix/packages/fastflowlm/update.sh"
   "opencode2:./nix/packages/opencode2/update.sh"
+  "fastly-bin:./nix/packages/fastly-bin/update.sh"
 )
 
 # nix-update packages: "attr:relative/path/to/file.nix:extra args"
