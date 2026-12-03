@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Block suspend while still letting hypridle lock and turn the screen off.
+#   stay-awake           toggle
+#   stay-awake away      enable, lock, screen off now
+#   stay-awake --listen  JSON status for the DMS stayAwake bar plugin
+set -eu
+
+unit=stay-awake
+active() { systemctl --user is-active -q "$unit"; }
+
+case "${1:-}" in
+  --listen)
+    while true; do
+      if active; then echo '{"text":"","alt":"on"}'; else echo '{"text":"","alt":"off"}'; fi
+      sleep 2
+    done
+    ;;
+  away)
+    systemctl --user start "$unit"
+    loginctl lock-session
+    sleep 1
+    hyprctl eval 'hl.dispatch(hl.dsp.dpms("off"))'
+    ;;
+  "")
+    if active; then systemctl --user stop "$unit"; else systemctl --user start "$unit"; fi
+    ;;
+  *)
+    echo "usage: stay-awake [away|--listen]" >&2
+    exit 2
+    ;;
+esac

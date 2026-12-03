@@ -1,0 +1,12 @@
+{
+  "id": "stayAwake",
+  "name": "Stay Awake",
+  "description": "Toggle the stay-awake suspend inhibitor",
+  "version": "1.0.0",
+  "author": "sebe",
+  "icon": "terminal",
+  "type": "widget",
+  "component": "./StayAwake.qml",
+  "requires_dms": ">=2.1.0",
+  "permissions": ["settings_read"]
+}

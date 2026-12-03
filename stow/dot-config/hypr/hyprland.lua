@@ -374,6 +374,7 @@ hl.bind(mainMod .. " + C", hl.dsp.window.close())
 hl.bind(mainMod .. " + M", hl.dsp.exec_cmd("uwsm stop"))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd(notificationToggle))
 hl.bind(mainMod .. " + SHIFT + L", hl.dsp.exec_cmd(lock))
+hl.bind(mainMod .. " + CTRL + L", hl.dsp.exec_cmd("~/.local/bin/stay-awake away"))
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({action = "toggle"}))
 hl.bind(mainMod .. " + SHIFT + V",

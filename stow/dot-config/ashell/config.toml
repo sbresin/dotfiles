@@ -41,6 +41,7 @@ center = []
 right = [
 	"AgentIndicator",
 	"RageLimit",
+	"StayAwake",
 	"Tray",
 	"SystemInfo",
 	"GpuUsage",
@@ -187,6 +188,14 @@ command = "true"
 listen_cmd = "python3 ~/.config/ashell/scripts/gpu-usage-listen.py"
 icons.'intel.*' = "󰍛"
 alert = "^.*(warn|hot)$"
+
+[[CustomModule]]
+name = "StayAwake"
+icon = "󰛊"
+command = "~/.local/bin/stay-awake"
+listen_cmd = "~/.local/bin/stay-awake --listen"
+icons.'on' = "󰅶"
+alert = "on"
 
 [[CustomModule]]
 name = "AgentIndicator"

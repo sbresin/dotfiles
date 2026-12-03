@@ -239,6 +239,11 @@ in
 
     # TODO: nerdshade, lule,
     services.upower.enable = true;
+
+    # With the lid closed, logind suspends as soon as no external display is
+    # enabled (e.g. the monitor drops into standby). Respect sleep inhibitors
+    # there so stay-awake holds.
+    services.logind.settings.Login.LidSwitchIgnoreInhibited = false;
     programs.dconf.enable = true;
     services.udisks2.enable = true;
     services.gvfs.enable = true;
@@ -297,10 +302,19 @@ in
               }
               {
                 timeout = 450; # 7.5min
-                on-timeout = "systemctl suspend";
+                # logind ignores a user's own sleep inhibitors for that user's
+                # suspend requests, so stay-awake must be checked here.
+                on-timeout = "systemctl --user is-active -q stay-awake || systemctl suspend";
               }
             ];
           };
+        };
+
+        # Blocks suspend only; hypridle still dims, locks and turns the screen off.
+        # Toggled by ~/.local/bin/stay-awake (DMS stayAwake bar plugin).
+        systemd.user.services.stay-awake = {
+          Unit.Description = "Block suspend to keep the OpenCode server reachable";
+          Service.ExecStart = "${pkgs.systemd}/bin/systemd-inhibit --what=sleep --mode=block --who=stay-awake --why='Keep OpenCode server up' ${pkgs.coreutils}/bin/sleep infinity";
         };
 
         services.hyprpaper = {
