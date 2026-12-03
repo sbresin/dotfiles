@@ -1,174 +1,143 @@
 {
 	"$schema": "https://opencode.ai/config.json",
 	"default_agent": "plan",
+	// V2 allows all external paths by default; ask unless allowlisted.
+	"permissions": [
+		{ "action": "external_directory", "resource": "*", "effect": "ask" },
+		{
+			"action": "external_directory",
+			"resource": "~/workspace/*",
+			"effect": "allow",
+		},
+		{
+			"action": "external_directory",
+			"resource": "~/.cache/*",
+			"effect": "allow",
+		},
+		{
+			"action": "external_directory",
+			"resource": "~/.opencode/plan/*",
+			"effect": "allow",
+		},
+		{
+			"action": "external_directory",
+			"resource": "/tmp/opencode*",
+			"effect": "allow",
+		},
+		// Freshdesk writes can email customers or delete data.
+		{ "action": "freshdesk_create_*", "resource": "*", "effect": "ask" },
+		{ "action": "freshdesk_update_*", "resource": "*", "effect": "ask" },
+		{ "action": "freshdesk_delete_*", "resource": "*", "effect": "ask" },
+	],
+	"agents": {
+		"plan": {
+			"permissions": [
+				{
+					"action": "edit",
+					"resource": "/tmp/opencode*",
+					"effect": "allow",
+				},
+			],
+		},
+	},
 	// Local plugins live in plugin/<name>/{server,tui}.ts (opencode V2).
-	"plugin": [
-		"@ex-machina/opencode-anthropic-auth@2.0.0-next.3",
+	"plugins": [
+		"@ex-machina/opencode-anthropic-auth@2.0.0-next.8",
 		"superpowers@git+https://github.com/obra/superpowers.git",
 		// V2 port from DietrichGebert/ponytail#907; switch to
 		// "@dietrichgebert/ponytail" once upstream ships V2 support.
 		"@dietrichgebert/ponytail@git+https://github.com/RubenPari/ponytail.git#bd73ef25606a145b3ded6ec147fb897994eee99c",
 	],
-	"provider": {
+	"providers": {
 		"flm": {
-			"models": {
-				"gpt-oss:20b": {
-					"name": "GPT-OSS 20B",
-				},
-				"qwen3.5:9b": {
-					"name": "Qwen 3.5 9B",
-				},
-				"gemma4-it:e2b": {
-					"name": "Gemma 4 IT E2B",
-				},
-				"qwen3:0.6b": {
-					"name": "Qwen 3 0.6B",
-				},
-			},
 			"name": "FastFlowLLM (NPU)",
-			"npm": "@ai-sdk/openai-compatible",
-			"options": {
-				"baseURL": "http://localhost:52625/v1",
+			"package": "@opencode/ai/providers/openai-compatible",
+			"settings": { "baseURL": "http://localhost:52625/v1" },
+			"models": {
+				"gpt-oss:20b": { "name": "GPT-OSS 20B" },
+				"qwen3.5:9b": { "name": "Qwen 3.5 9B" },
+				"gemma4-it:e2b": { "name": "Gemma 4 IT E2B" },
+				"qwen3:0.6b": { "name": "Qwen 3 0.6B" },
 			},
 		},
+		// V2 auto-discovers ollama models (capabilities, zero cost). Only
+		// limit.context is overridden: it mirrors OLLAMA_CONTEXT_LENGTH=200000
+		// from nix/modules/nixos/ollama/default.nix, clamped to each model's
+		// n_ctx_train. Discovery reports n_ctx_train, which can exceed what
+		// ollama actually allocated; then opencode won't compact in time and
+		// ollama silently shifts the KV cache.
 		"ollama": {
-			// limit.context mirrors OLLAMA_CONTEXT_LENGTH=200000 from
-			// nix/modules/nixos/ollama/default.nix, clamped to each model's
-			// n_ctx_train. Keep these in sync: if opencode thinks the window is
-			// larger than what ollama actually allocated, it won't compact in
-			// time and ollama silently shifts the KV cache.
 			"models": {
 				"gemma4:26b": {
 					"name": "Gemma 4 26B",
-					"attachment": true,
-					"reasoning": true,
-					"temperature": true,
-					"tool_call": true,
-					"cost": { "input": 0, "output": 0 },
 					"limit": { "context": 200000, "output": 8192 },
 				},
 				"gemma4:31b": {
 					"name": "Gemma 4 31B",
-					"attachment": true,
-					"reasoning": true,
-					"temperature": true,
-					"tool_call": true,
-					"cost": { "input": 0, "output": 0 },
 					"limit": { "context": 200000, "output": 8192 },
 				},
 				"gemma4:e4b": {
 					"name": "Gemma 4 E4B",
-					"attachment": true,
-					"reasoning": true,
-					"temperature": true,
-					"tool_call": true,
-					"cost": { "input": 0, "output": 0 },
 					"limit": { "context": 131072, "output": 8192 },
 				},
 			},
-			"name": "Ollama (local)",
-			"npm": "@ai-sdk/openai-compatible",
-			"options": {
-				"baseURL": "http://localhost:11434/v1",
-			},
-		},
-	},
-	"lsp": {
-		"typescript": {
-			"command": ["tsgo", "--lsp", "--stdio"],
-			"extensions": [
-				".ts",
-				".tsx",
-				".js",
-				".jsx",
-				".mjs",
-				".cjs",
-				".mts",
-				".cts",
-			],
-		},
-	},
-	"permission": {
-		"external_directory": {
-			"~/workspace/**": "allow",
-			"~/.cache/**": "allow",
-			"/tmp/opencode-*/**": "allow",
-		},
-		"edit": {
-			"/tmp/opencode-*/**": "allow",
 		},
 	},
 	"mcp": {
-		"slack": {
-			"type": "remote",
-			"url": "https://mcp.slack.com/mcp",
-			"oauth": {
-				"clientId": "1601185624273.8899143856786",
-				"redirectUri": "http://localhost:3118/callback",
+		"servers": {
+			"slack": {
+				"type": "remote",
+				"url": "https://mcp.slack.com/mcp",
+				"oauth": {
+					"client_id": "1601185624273.8899143856786",
+					"redirect_uri": "http://localhost:3118/callback",
+				},
 			},
-		},
-		// "github": {
-		// 	"type": "local",
-		// 	"command": ["github-mcp-server", "stdio", "--dynamic-toolsets"],
-		// 	"enabled": true,
-		// 	"environment": {
-		// 		"GITHUB_PERSONAL_ACCESS_TOKEN": "{env:GITHUB_MCP_PAT}",
-		// 	},
-		// },
-		"github": {
-			"type": "remote",
-			"url": "https://api.githubcopilot.com/mcp/",
-			"oauth": false,
-			"headers": {
-				"Authorization": "Bearer {env:GITHUB_MCP_PAT}",
+			"github": {
+				"type": "remote",
+				"url": "https://api.githubcopilot.com/mcp/",
+				"oauth": false,
+				"headers": { "Authorization": "Bearer {env:GITHUB_MCP_PAT}" },
 			},
-		},
-		"terraform": {
-			"type": "local",
-			"command": ["terraform-mcp-server"],
-		},
-		"nixos": {
-			"type": "local",
-			"command": ["uvx", "mcp-nixos"],
-		},
-		"chrome-devtools": {
-			"type": "local",
-			"command": [
-				"chrome-devtools-mcp",
-				"--browser-url=http://127.0.0.1:9222",
-			],
-		},
-		"playwright": {
-			"type": "local",
-			"command": [
-				"playwright-mcp",
-				"--headless",
-				"--isolated",
-				"--browser=chromium",
-			],
-		},
-		"sentry": {
-			"type": "remote",
-			"url": "https://mcp.sentry.dev/mcp",
-			"oauth": {},
-		},
-		"atlassian": {
-			"type": "remote",
-			"url": "https://mcp.atlassian.com/v1/mcp",
-		},
-		// "google-workspace": {
-		// 	"type": "local",
-		// 	"command": ["workspace-mcp", "--single-user"],
-		// 	"enabled": false,
-		// 	"environment": {
-		// 		"GOOGLE_OAUTH_CLIENT_ID": "{env:WORKSPACE_MCP_OAUTH_CLIENT_ID}",
-		// 		"GOOGLE_OAUTH_CLIENT_SECRET": "{env:WORKSPACE_MCP_OAUTH_CLIENT_SECRET}",
-		// 		"USER_GOOGLE_EMAIL": "{env:WORKSPACE_MCP_GOOGLE_EMAIL}",
-		// 	},
-		// },
-		"google-workspace": {
-			"type": "remote",
-			"url": "{env:GOOGLE_WORKSPACE_MCP_URL}",
+			"terraform": {
+				"type": "local",
+				"command": ["terraform-mcp-server"],
+			},
+			"nixos": { "type": "local", "command": ["uvx", "mcp-nixos"] },
+			"chrome-devtools": {
+				"type": "local",
+				"command": [
+					"chrome-devtools-mcp",
+					"--browser-url=http://127.0.0.1:9222",
+				],
+			},
+			"playwright": {
+				"type": "local",
+				"command": [
+					"playwright-mcp",
+					"--headless",
+					"--isolated",
+					"--browser=chromium",
+				],
+			},
+			"sentry": { "type": "remote", "url": "https://mcp.sentry.dev/mcp" },
+			"atlassian": {
+				"type": "remote",
+				"url": "https://mcp.atlassian.com/v2/mcp",
+			},
+			"google-workspace": {
+				"type": "remote",
+				"url": "{env:GOOGLE_WORKSPACE_MCP_URL}",
+			},
+			"freshdesk": {
+				"type": "local",
+				// Upstream doesn't cap mcp; 2.x removed FastMCP.
+				"command": ["uvx", "--with", "mcp<2", "freshdesk-mcp@1.2.0"],
+				"environment": {
+					"FRESHDESK_API_KEY": "{env:FRESHDESK_API_KEY}",
+					"FRESHDESK_DOMAIN": "{env:FRESHDESK_DOMAIN}",
+				},
+			},
 		},
 	},
 }
