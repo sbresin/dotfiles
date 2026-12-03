@@ -473,7 +473,7 @@ def fetch_sessions(date_str: str, end_str: str) -> list[Session]:
                 COALESCE(s.summary_additions, 0) AS additions,
                 COALESCE(s.summary_deletions, 0) AS deletions,
                 COALESCE(s.summary_files, 0) AS files
-            FROM session s
+            FROM session_v2 s
             WHERE date(s.time_created / 1000, 'unixepoch', 'localtime') >= ?
               AND date(s.time_created / 1000, 'unixepoch', 'localtime') <= ?
               AND s.parent_id IS NULL
