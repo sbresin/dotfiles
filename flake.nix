@@ -149,7 +149,7 @@
             config = mkNixpkgsConfig { inherit system; };
             overlays = [ unstableFixesOverlay ];
           };
-        }) (systems ++ [ "x86_64-darwin" ])
+        }) systems
       );
 
       sharedOverlays = with self.overlays; [
@@ -263,11 +263,6 @@
         "sebe@MONDO-1504" = mkHome {
           system = "x86_64-linux";
           homePath = ./nix/homes/x86_64-linux + "/sebe@MONDO-1504";
-        };
-
-        "sbresin@MONDO-0614" = mkHome {
-          system = "x86_64-darwin";
-          homePath = ./nix/homes/x86_64-darwin + "/sbresin@MONDO-0614";
         };
       };
     };
