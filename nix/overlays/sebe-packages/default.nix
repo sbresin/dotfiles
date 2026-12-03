@@ -22,7 +22,6 @@ in
     dank-mono-nerd = pkg ../../packages/dank-mono-nerd;
     ddctoolbox = pkg ../../packages/ddctoolbox;
     docs-mcp-server = pkgFull ../../packages/docs-mcp-server;
-    es-de = pkg ../../packages/es-de;
     fastflowlm = pkgFull ../../packages/fastflowlm;
     fastly-bin = pkg ../../packages/fastly-bin;
     export-ble-infos = pkg ../../packages/export-ble-infos;

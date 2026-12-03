@@ -33,7 +33,6 @@ NIX_UPDATE_PKGS=(
   "rusty-psn:nix/packages/rusty-psn/default.nix:"
   "oclif:nix/packages/oclif/default.nix:"
   "razer-cli:nix/packages/razer-cli/default.nix:"
-  "es-de:nix/packages/es-de/default.nix:"
   "apple-emoji-linux:nix/packages/apple-emoji-linux/default.nix:"
 )
 
