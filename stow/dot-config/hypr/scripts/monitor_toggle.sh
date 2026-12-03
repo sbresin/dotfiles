@@ -9,12 +9,13 @@
 # outputs. Disabling the only output produces a black screen with a live
 # compositor and no way back except a VT switch, so every uncertain path here
 # resolves to "enable".
+# A closed lid blanks that enabled output with DPMS instead of removing it.
 
 set -uo pipefail
 
 # --- Configuration ---
 INTERNAL_MONITOR="eDP-1"
-LID_STATE_FILE="/proc/acpi/button/lid/LID0/state"
+LID_STATE_FILE="${LID_STATE_FILE:-/proc/acpi/button/lid/LID0/state}"
 
 # Set by internal_toggle.sh when the user turns the panel off by hand. Lives in
 # the runtime dir so it never survives a reboot.
@@ -25,6 +26,12 @@ log() { echo "monitor_toggle: $*"; }
 
 enable_internal() {
 	hyprctl eval "hl.monitor({ output = '$INTERNAL_MONITOR', mode = 'preferred', position = '-1440x0', scale = 'auto', disabled = false })" >/dev/null
+	# Preserve the only output for the compositor, but not its backlight.
+	local power=on
+	if [[ "$LID_OPEN" == false ]]; then
+		power=off
+	fi
+	hyprctl eval "hl.dispatch(hl.dsp.dpms({ action = '$power', monitor = '$INTERNAL_MONITOR' }))" >/dev/null
 	log "internal monitor enabled ($1)"
 }
 
@@ -38,7 +45,7 @@ disable_internal() {
 # Lid. Unreadable or unexpected content is treated as open: refusing to enable
 # the panel because we could not read a sysfs file is not a good trade.
 LID_OPEN=true
-if [[ -r "$LID_STATE_FILE" ]] && ! grep -q "open" "$LID_STATE_FILE"; then
+if [[ -r "$LID_STATE_FILE" ]] && grep -qE '^state:[[:space:]]+closed[[:space:]]*$' "$LID_STATE_FILE"; then
 	LID_OPEN=false
 fi
 
