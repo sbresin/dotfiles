@@ -382,8 +382,10 @@ hl.bind(mainMod .. " + SHIFT + V",
         hl.dsp.exec_cmd("~/.config/hypr/scripts/toggle_pip.sh"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
-hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + CTRL + Space", hl.dsp.exec_cmd(emojiPicker))
+
+-- XKB maps Kanata's F13 to XF86Tools. Forward press and release to Hex.
+hl.bind("XF86Tools", hl.dsp.global("anomaly.hex:dictation"))
 
 -- ---- Focus Movement ----
 
