@@ -114,6 +114,7 @@
       "/boot"
       "/efi"
     ];
+    fsType = "none";
     options = [ "bind" ];
   };
   fileSystems."/efi/EFI/nixos" = {
@@ -122,6 +123,7 @@
       "/boot"
       "/efi"
     ];
+    fsType = "none";
     options = [ "bind" ];
   };
 

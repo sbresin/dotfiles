@@ -93,7 +93,7 @@
         "steam"
         "steam-unwrapped"
         "zsh-abbr"
-        "duckstation"
+        "rpcs3"
         "1password"
         "1password-cli"
         "1password-gui"

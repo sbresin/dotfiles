@@ -99,16 +99,6 @@ in
       # flycast
       # games
       solarus-launcher
-      # Upstream duckstation maintainer does not treat tags as immutable,
-      # so the hash changes after nixpkgs has already pinned it.
-      (duckstation.overrideAttrs (oldAttrs: {
-        src = oldAttrs.src.overrideAttrs {
-          outputHash = "sha256-ksmxdYLFWYIA3Kp8dztyN4UxeJFvpNRmN79TspwZHuw=";
-        };
-        vendorShaderc = oldAttrs.vendorShaderc.overrideAttrs {
-          doInstallCheck = false;
-        };
-      }))
       # os tools
       mangohud
       evtest-qt

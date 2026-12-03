@@ -178,12 +178,8 @@
       ocrmypdf
       # GUI Apps
       easyeffects
-      (pkgs.unstable.kicad.override {
-        addons = with pkgs.unstable.kicadAddons; [
-          kikit
-          kikit-library
-        ];
-      })
+      # kikit addons dropped: they pull in insecure pybars3 (CVE-2026-119716)
+      pkgs.unstable.kicad
       freecad
       # stuff for tinkering
       rpiboot
