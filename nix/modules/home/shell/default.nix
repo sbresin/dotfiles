@@ -110,6 +110,7 @@ in
         grep = "grep --color";
         oc = "opencode";
         occ = "opencode --continue";
+        ocpair = ''opencode pair --url "https://$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')"'';
 
         "sfr" = "sf project retrieve start";
         "sfd" = "sf project deploy start";

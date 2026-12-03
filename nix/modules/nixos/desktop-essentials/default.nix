@@ -124,7 +124,34 @@ in
     # needed by pipewire
     security.rtkit.enable = true;
 
-    services.tailscale.enable = true;
+    services.tailscale = {
+      enable = true;
+      package = pkgs.unstable.tailscale;
+    };
+
+    # Tailnet-only HTTPS for the OpenCode web UI (port set via `opencode service set port`)
+    systemd.services.tailscale-serve-opencode = {
+      # after tailscaled-set so the cert is issued for the final hostname
+      after = [
+        "tailscaled.service"
+        "tailscaled-set.service"
+      ];
+      wants = [ "tailscaled.service" ];
+      wantedBy = [ "multi-user.target" ];
+      # tailscaled may not be connected yet at boot or right after a restart
+      # ("netMap is nil"), so wait for it. Type=simple so the wait never
+      # blocks boot or activation when offline.
+      serviceConfig = {
+        Type = "simple";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+      script = ''
+        ${lib.getExe config.services.tailscale.package} wait
+        ${lib.getExe config.services.tailscale.package} serve reset
+        ${lib.getExe config.services.tailscale.package} serve --bg --https=443 http://127.0.0.1:49374
+      '';
+    };
 
     environment.systemPackages = with pkgs.unstable; [
       packet # android QuickSync
