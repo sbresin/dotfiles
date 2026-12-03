@@ -94,6 +94,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("~/.config/hypr/scripts/monitor_listener.sh")
     -- DDC/CI brightness cache for external monitors
     hl.exec_cmd("~/.config/hypr/scripts/ddci-listener.sh")
+    hl.exec_cmd("hex start")
     -- Walker is managed by a systemd user service (see nix/modules/nixos/desktop)
 end)
 
@@ -549,6 +550,13 @@ hl.window_rule({
     name = "suppress-maximize",
     match = {class = ".*"},
     suppress_event = "maximize"
+})
+
+-- Keep Chrome DevTools activation requests from switching workspaces.
+hl.window_rule({
+    name = "chromium-no-focus-steal",
+    match = {class = [[io\.github\.ungoogled_software\.ungoogled_chromium]]},
+    focus_on_activate = false
 })
 
 -- ---- XWayland Drag Fix ----

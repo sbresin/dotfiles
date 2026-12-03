@@ -81,6 +81,12 @@ os-boot *ARGS:
 home *ARGS:
 	nh home switch . {{ARGS}}
 
+# Set up local English/German dictation for this user (downloads the model once).
+hex-setup:
+	printf '%s\n' '{"shortcut_mode":"hold","transcription_device":"auto"}' | hex settings apply -
+	hex labs on live-typing
+	hex model install nemotron_3_5_asr --language auto
+
 # build a specific host without switching
 build HOST:
 	nix build '.#nixosConfigurations.{{HOST}}.config.system.build.toplevel'

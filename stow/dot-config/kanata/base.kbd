@@ -32,9 +32,6 @@
   ;; space to spc / nav layer
   spc_nav (tap-hold $tt $ht spc (layer-while-held navigation))
 
-  ;; ralt to ret / ralt
-  ret_ralt (tap-hold $tt $ht ret @intl)
-
   ;; escape chord
   chf (chord escape f)
   chj (chord escape j)
@@ -54,6 +51,10 @@
   mrhyp (tap-hold $tt $ht h (multi rmet lalt rctl rsft))
 )
 
+;; Right thumb: tap Enter; on Linux hold F13 for Hex. Hold L for AltGr.
+(platform (linux) (defalias ret_thumb (tap-hold $tt $ht ret f13)))
+(platform (macos win winiov2 wintercept) (defalias ret_thumb (tap-hold $tt $ht ret @intl)))
+
 (defchords escape 100
   (f   ) f
   (   j) j
@@ -67,7 +68,7 @@
   tab  q      w         e      r      t      y      u      i          o      p      [    ]    \
   @cap @mlmet @mlalt    @mlctl @mlsft @mlhyp @mrhyp @mrsft @mrctl     @mralt @mrmet '    ret
   lsft z      x         c      v      b      n      m      ,          .      /      rsft
-  lctl lmet   @tab_num                @spc_nav             @ret_ralt  rmet   rctl
+  lctl lmet   @tab_num                @spc_nav             @ret_thumb rmet   rctl
   _    _    _
 )
 
@@ -128,4 +129,3 @@
   _    _    _                        _              _    _    _
   _    _    _
 )
-

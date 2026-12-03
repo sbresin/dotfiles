@@ -341,6 +341,7 @@ in
 
     environment.systemPackages = with pkgs.unstable; [
       foot
+      inputs.hex.packages.${stdenv.hostPlatform.system}.default
 
       elephant
       app2unit
