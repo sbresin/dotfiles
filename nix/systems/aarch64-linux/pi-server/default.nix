@@ -9,15 +9,12 @@
     ./pi-hole-container.nix
   ];
 
-  boot = {
-    kernelPackages = lib.mkDefault pkgs.unstable.linuxKernel.packages.linux_rpi4;
-    initrd.availableKernelModules = [
-      "nvme"
-      "usbhid"
-      "usb_storage"
-    ];
-  };
-  system.modulesTree = [ (lib.getOutput "modules" pkgs.unstable.linuxPackages_rpi4.kernel) ];
+  # Mainline kernel via the UEFI firmware (nixpkgs dropped linux_rpi4).
+  boot.initrd.availableKernelModules = [
+    "nvme"
+    "usbhid"
+    "usb_storage"
+  ];
 
   boot.kernelParams = [
     "console=ttyS0,115200n8" # uart

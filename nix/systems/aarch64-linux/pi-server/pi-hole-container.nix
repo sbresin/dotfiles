@@ -1,5 +1,4 @@
 {
-  inputs,
   pkgs,
   ...
 }:
@@ -36,14 +35,8 @@
           };
         };
 
-        imports = [
-          "${inputs.nixpkgs-unstable}/nixos/modules/services/networking/pihole-ftl.nix"
-          "${inputs.nixpkgs-unstable}/nixos/modules/services/web-apps/pihole-web.nix"
-        ];
         services.pihole-ftl = {
           enable = true;
-          package = pkgs.unstable.pihole-ftl;
-          piholePackage = pkgs.unstable.pihole;
           openFirewallWebserver = true;
           openFirewallDNS = true;
           openFirewallDHCP = false;
@@ -51,7 +44,6 @@
 
         services.pihole-web = {
           enable = true;
-          package = pkgs.unstable.pihole-web;
           ports = [
             "80r"
             "443s"

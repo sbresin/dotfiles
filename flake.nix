@@ -252,11 +252,6 @@
           system = "aarch64-linux";
           extraModules = [ inputs.disko.nixosModules.default ];
         };
-
-        pi-installer = mkNixos {
-          hostPath = ./nix/systems/aarch64-linux/pi-installer;
-          system = "aarch64-linux";
-        };
       };
 
       homeConfigurations = {
