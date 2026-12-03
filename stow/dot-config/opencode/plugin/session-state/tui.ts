@@ -147,6 +147,10 @@ export default Plugin.define({
 		// The V2 question tool asks through forms, not permissions
 		const pendingForms = new Map<string, Set<string>>()
 		const finishedAt = new Map<string, number>()
+		// Subagents (incl. background ones) still running per root session;
+		// the root's own execution ends when it hands work off to them.
+		const runningChildren = new Map<string, Set<string>>()
+		const rootCache = new Map<string, string>()
 
 		function addPending(pending: Map<string, Set<string>>, rootID: string, id: string): void {
 			const ids = pending.get(rootID) ?? new Set<string>()
@@ -226,7 +230,7 @@ export default Plugin.define({
 			} else if (hasPending(pendingForms, sessionID)) {
 				state = "question"
 				reason = "form"
-			} else if (status === "running") {
+			} else if (status === "running" || hasPending(runningChildren, sessionID)) {
 				state = "running"
 				reason = "busy"
 			}
@@ -308,6 +312,13 @@ export default Plugin.define({
 					context.client.session.active().catch(() => ({}) as Record<string, unknown>),
 				])
 
+				await Promise.all(
+					Object.keys(active).map(async (id) => {
+						const rootID = await rootOf(id)
+						if (rootID !== id) addPending(runningChildren, rootID, id)
+					}),
+				)
+
 				await Promise.all(rootSessions.map((s) => syncSession(s.id, s, s.id in active)))
 				await gcStaleFiles(new Set(rootSessions.map((s) => s.id)))
 			} catch {
@@ -317,11 +328,45 @@ export default Plugin.define({
 
 		void initialSync()
 
+		// The store's session.root() only knows sessions this TUI has loaded,
+		// so walk parentIDs through the server for cold (e.g. background) subagents.
+		async function rootOf(sessionID: string): Promise<string> {
+			const cached = rootCache.get(sessionID)
+			if (cached) return cached
+			let current = sessionID
+			for (let depth = 0; depth < 10; depth++) {
+				const session =
+					context.data.session.get(current) ??
+					(await context.client.session.get({ sessionID: current }).catch(() => undefined))
+				if (!session?.parentID) break
+				current = session.parentID
+			}
+			rootCache.set(sessionID, current)
+			return current
+		}
+
+		async function markStarted(data: unknown): Promise<void> {
+			const sessionID = eventSessionID(data)
+			if (!sessionID) return
+			const rootID = await rootOf(sessionID)
+			if (rootID !== sessionID) addPending(runningChildren, rootID, sessionID)
+			await syncSession(rootID)
+		}
+
 		async function markFinished(data: unknown): Promise<void> {
 			const sessionID = eventSessionID(data)
 			if (!sessionID) return
-			finishedAt.set(sessionID, Date.now())
-			await syncSession(sessionID)
+			const rootID = await rootOf(sessionID)
+			if (rootID === sessionID) {
+				finishedAt.set(sessionID, Date.now())
+			} else {
+				removePending(runningChildren, rootID, sessionID)
+				// Last subagent done while the root waits: the work is finished now
+				if (!hasPending(runningChildren, rootID) && context.data.session.status(rootID) !== "running") {
+					finishedAt.set(rootID, Date.now())
+				}
+			}
+			await syncSession(rootID)
 		}
 
 		const stops = [
@@ -341,13 +386,11 @@ export default Plugin.define({
 				pendingPermissions.delete(sessionID)
 				pendingForms.delete(sessionID)
 				finishedAt.delete(sessionID)
+				runningChildren.delete(sessionID)
 				await removeStateFile(sessionID)
 			}),
 			// V2 uses session.execution.* events instead of session.status
-			context.data.on("session.execution.started", async (event) => {
-				const sessionID = eventSessionID(event.data)
-				if (sessionID) await syncSession(sessionID)
-			}),
+			context.data.on("session.execution.started", (event) => markStarted(event.data)),
 			context.data.on("session.execution.succeeded", (event) => markFinished(event.data)),
 			context.data.on("session.execution.failed", (event) => markFinished(event.data)),
 			context.data.on("session.execution.interrupted", (event) => markFinished(event.data)),
