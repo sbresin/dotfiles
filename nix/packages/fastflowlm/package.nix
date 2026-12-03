@@ -2,6 +2,7 @@
   lib,
   stdenv,
   fetchFromGitHub,
+  fetchurl,
   cmake,
   ninja,
   git,
@@ -14,7 +15,7 @@
   fftwLongDouble,
   libdrm,
   libuuid,
-  readline,
+  libedit,
   cargo,
   rustc,
   rustPlatform,
@@ -22,9 +23,30 @@
   xrt-plugin-amdxdna,
 }:
 let
-  version = "1.0.9";
+  version = "1.0.14";
   cargoDeps = rustPlatform.importCargoLock {
     lockFile = ./Cargo.lock;
+  };
+  # Tarballs upstream's ExternalProject would download at build time (pinned in src/cmake/Flm*Codecs.cmake)
+  opus = fetchurl {
+    url = "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz";
+    sha256 = "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1";
+  };
+  ogg = fetchurl {
+    url = "https://github.com/xiph/ogg/releases/download/v1.3.6/libogg-1.3.6.tar.gz";
+    sha256 = "83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638";
+  };
+  vorbis = fetchurl {
+    url = "https://github.com/xiph/vorbis/releases/download/v1.3.7/libvorbis-1.3.7.tar.gz";
+    sha256 = "0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab";
+  };
+  libjpeg-turbo = fetchurl {
+    url = "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz";
+    sha256 = "6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e";
+  };
+  libwebp = fetchurl {
+    url = "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz";
+    sha256 = "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564";
   };
 in
 stdenv.mkDerivation {
@@ -35,7 +57,7 @@ stdenv.mkDerivation {
     owner = "FastFlowLM";
     repo = "FastFlowLM";
     tag = "v${version}";
-    hash = "sha256-IzZTwdZHB2PsG6fTLxiiOy0K6b8DdXfP7aQYp2LxduQ=";
+    hash = "sha256-Tr07spJwrazpKkGId2/ARInaNGGvfWk8U0mFIk/6amU=";
     fetchSubmodules = true;
   };
 
@@ -74,7 +96,7 @@ stdenv.mkDerivation {
     fftwLongDouble
     libdrm
     libuuid
-    readline
+    libedit
     xrt
     xrt-plugin-amdxdna
   ];
@@ -87,6 +109,16 @@ stdenv.mkDerivation {
       -e 's|/opt/xilinx/xrt|${xrt}|g' {} \;
     # Remove the /usr/local/bin symlink creation block (nix handles PATH)
     sed -i '/NOT CMAKE_INSTALL_PREFIX STREQUAL.*usr.local/,/endif()/d' CMakeLists.txt
+    # Point ExternalProject downloads at prefetched tarballs (no network in sandbox)
+    sed -i \
+      -e 's|"https://[^"]*/opus-1\.6\.1\.tar\.gz"|"file://${opus}"|' \
+      -e 's|"https://[^"]*/libogg-1\.3\.6\.tar\.gz"|"file://${ogg}"|' \
+      -e 's|"https://[^"]*/libvorbis-1\.3\.7\.tar\.gz"|"file://${vorbis}"|' \
+      cmake/FlmAudioCodecs.cmake
+    sed -i \
+      -e 's|URL https://github.com/libjpeg-turbo/.*\.tar\.gz|URL file://${libjpeg-turbo}|' \
+      -e 's|URL https://storage.googleapis.com/.*/libwebp-.*\.tar\.gz|URL file://${libwebp}|' \
+      cmake/FlmImageCodecs.cmake
   '';
 
   cmakeFlags = [

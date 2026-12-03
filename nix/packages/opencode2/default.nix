@@ -1,8 +1,8 @@
 { pkgs, ... }:
 let
-  version = "2.1.4";
-  srcHash = "sha256-ggL24qwcafvNzn1g0/UYk1PcHy8OJeLARZSicET10Zo=";
-  nodeModulesHash = "sha256-3c3nMY6ebAxqRugN01rdvACinbe1vIVDCpVDFR/N94M=";
+  version = "2.4.3";
+  srcHash = "sha256-pNxwS2rlG+P3513tUl2XojZBLzbMfaO3gr/EkgYZgfA=";
+  nodeModulesHash = "sha256-IQmeXlaBODwO8oIGeQuQYiSRRKqVwo2P8UpRsYfFhAg=";
 
   src = pkgs.fetchFromGitHub {
     owner = "anomalyco";

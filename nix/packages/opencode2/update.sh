@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FLAKE_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 DEFAULT_NIX="$SCRIPT_DIR/default.nix"
 
-# Upstream publishes GitHub releases only for V1; V2 exists only as tags.
+# Pin to the latest v2.* tag so a future major doesn't get picked up silently.
 echo "Fetching latest opencode v2 tag..."
 VERSION=$(git ls-remote --tags --refs https://github.com/anomalyco/opencode 'v2.*' \
   | awk -F/ '{print $3}' | sort -V | tail -1)
