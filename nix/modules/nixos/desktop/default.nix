@@ -145,8 +145,14 @@ let
 
     log "=== DRM/UCSI rescue finished ==="
   '';
+
 in
 {
+  # Stable 26.05 only ships DMS 1.4.6 (no Lua Hyprland config, pre-2.0 plugin
+  # API); take the renamed dux-shell module from unstable instead.
+  disabledModules = [ "programs/wayland/dms-shell.nix" ];
+  imports = [ "${inputs.nixpkgs-unstable}/nixos/modules/programs/wayland/dux-shell.nix" ];
+
   options.sebe.desktop = {
     enable = lib.mkEnableOption "install graphical desktop environment";
   };
@@ -249,15 +255,18 @@ in
 
     services.gnome.sushi.enable = true;
 
-    # hyprland ecosystem services and status bar managed via home-manager
+    # Dux Shell: bar, notifications, OSD and polkit agent. Settings are
+    # GUI-managed in ~/.config/dms; hypridle/hyprlock/hyprpaper/hyprsunset stay.
+    programs.dux-shell = {
+      enable = true;
+      package = pkgs.unstable.dux-shell;
+      quickshell.package = pkgs.unstable.quickshell;
+      systemd.enable = true;
+    };
+
+    # hyprland ecosystem services managed via home-manager
     home-manager.sharedModules = [
       {
-        programs.ashell = {
-          enable = true;
-          package = pkgs.unstable.ashell;
-          systemd.enable = true;
-        };
-
         services.hypridle = {
           enable = true;
           package = pkgs.unstable.hypridle;
@@ -313,11 +322,6 @@ in
           enable = true;
           package = pkgs.unstable.hyprsunset;
         };
-
-        services.hyprpolkitagent = {
-          enable = true;
-          package = pkgs.unstable.hyprpolkitagent;
-        };
       }
     ];
 
@@ -328,7 +332,6 @@ in
       app2unit
       inputs.hyprcap.packages.${stdenv.hostPlatform.system}.default
       walker
-      swaynotificationcenter
       socat # needed to listen to hyprland event socket from bash
       brightnessctl
       playerctl

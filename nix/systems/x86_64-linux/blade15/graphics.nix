@@ -31,7 +31,7 @@
     # useful for debugging PRIME problems
     mesa-demos
     vulkan-tools
-    # Intel GPU usage monitoring (used by ashell gpu-usage-listen.py)
+    # Intel GPU usage monitoring (used by ~/.local/bin/gpu-usage-listen)
     intel-gpu-tools
   ];
 

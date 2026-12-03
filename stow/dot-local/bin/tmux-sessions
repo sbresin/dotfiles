@@ -1381,7 +1381,7 @@ def format_indicator(sessions: list[SessionInfo]) -> str:
 
 
 def format_indicator_json(sessions: list[SessionInfo]) -> str:
-    """Format a waybar-compatible JSON line for ashell.
+    """Format a waybar-compatible JSON line for the status bar.
 
     Output format: {"text": "󱜙 2 !", "alt": "error"}
     - text: icon + optional count + state abbreviation
@@ -1402,7 +1402,7 @@ def format_indicator_json(sessions: list[SessionInfo]) -> str:
     abbrev = OC_STATE_ABBREV.get(worst, "")
 
     # Build text: icon + count (if >1) + state abbrev
-    # Extra space after icon needed for ashell rendering
+    # Extra space after icon keeps the glyph from touching the text
     parts: list[str] = []
     if count > 1:
         parts.append(str(count))
@@ -1434,7 +1434,7 @@ def cmd_list(args: argparse.Namespace) -> None:
 def cmd_indicator(args: argparse.Namespace) -> None:
     """Print a compact status bar indicator.
 
-    With --listen, continuously outputs JSON lines for ashell.
+    With --listen, continuously outputs JSON lines for the status bar.
     Without flags, outputs a single tmux-formatted line.
     """
     if getattr(args, "listen", False):
@@ -1685,7 +1685,7 @@ def main() -> None:
     indicator_parser.add_argument(
         "--listen",
         action="store_true",
-        help="continuously output JSON lines (for ashell listen_cmd)",
+        help="continuously output JSON lines (for the status bar)",
     )
     indicator_parser.add_argument(
         "--interval",

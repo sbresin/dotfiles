@@ -1,0 +1,12 @@
+{
+  "id": "gpuUsage",
+  "name": "GPU Usage",
+  "description": "Intel/NVIDIA/AMD GPU load without waking a sleeping dGPU",
+  "version": "1.0.0",
+  "author": "sebe",
+  "icon": "terminal",
+  "type": "widget",
+  "component": "./GpuUsage.qml",
+  "requires_dms": ">=2.1.0",
+  "permissions": ["settings_read"]
+}

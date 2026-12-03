@@ -34,9 +34,14 @@ hl.monitor({
 -- and lid switch bindings.
 -- Pinned left of the origin (1440 = 2880 / scale 2) so auto-placed externals
 -- always start at x=0. With 'auto' the external lands at x=1440 and jumps to 0
--- when the lid closes, leaving ashell/hyprpaper layers at the stale offset.
+-- when the lid closes, leaving DMS/hyprpaper layers at the stale offset.
 -- Keep in sync with monitor_toggle.sh and the resume script in nix desktop.
-hl.monitor({output = "eDP-1", mode = "preferred", position = "-1440x0", scale = "auto"})
+hl.monitor({
+    output = "eDP-1",
+    mode = "preferred",
+    position = "-1440x0",
+    scale = "auto"
+})
 
 -- Fallback for other/unknown monitors
 hl.monitor({output = "", mode = "preferred", position = "auto", scale = "auto"})
@@ -69,7 +74,7 @@ hl.env("HYPRCURSOR_SIZE", "32")
 local terminal = "app2unit -s a -- foot"
 local fileManager = "app2unit -s a -- nautilus -w"
 local menu = "socat /dev/null UNIX-CONNECT:$XDG_RUNTIME_DIR/walker/walker.sock"
-local notificationToggle = "swaync-client -t"
+local notificationToggle = "dms ipc call notifications toggle"
 local lock = "pkill -x hyprlock; sleep 0.3; hyprlock"
 local emojiPicker =
     "simplemoji --no-close --close-on-copy --font 'Apple Color Emoji' --show-preview --fuzzing-search --show-search --recent-type mixed --background-color '#26233a' --primary-color '#e0def4' --corner-radius 5"
@@ -79,7 +84,8 @@ local emojiPicker =
 -- ====================
 
 -- See https://wiki.hypr.land/Configuring/Basics/Autostart/
--- Services (hypridle, hyprpaper, hyprsunset, hyprpolkitagent) managed by home-manager
+-- Services (hypridle, hyprpaper, hyprsunset) managed by home-manager,
+-- Dux Shell (bar, notifications, OSD, polkit) by its systemd user unit
 
 hl.on("hyprland.start", function()
     -- Random wallpaper
@@ -88,15 +94,12 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("~/.config/hypr/scripts/monitor_listener.sh")
     -- DDC/CI brightness cache for external monitors
     hl.exec_cmd("~/.config/hypr/scripts/ddci-listener.sh")
-    -- Notification daemon
-    hl.exec_cmd("app2unit -s b -- swaync")
     -- Walker is managed by a systemd user service (see nix/modules/nixos/desktop)
 end)
 
 -- Reload re-applies the eDP-1 rule above (enabled); re-evaluate lid/manual state.
-hl.on("config.reloaded", function()
-    hl.exec_cmd("~/.config/hypr/scripts/monitor_toggle.sh")
-end)
+hl.on("config.reloaded",
+      function() hl.exec_cmd("~/.config/hypr/scripts/monitor_toggle.sh") end)
 
 -- =========================
 -- ====  LOOK AND FEEL  ====
@@ -460,21 +463,21 @@ end, {locked = true})
 
 -- ---- Media Keys ----
 
--- Volume (with ashell OSD)
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("ashell msg volume-up"),
+-- Volume (with DMS OSD)
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("dms ipc call audio increment 5"),
         {locked = true, repeating = true})
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("ashell msg volume-down"),
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("dms ipc call audio decrement 5"),
         {locked = true, repeating = true})
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("ashell msg volume-toggle-mute"),
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("dms ipc call audio mute"),
         {locked = true, repeating = true})
 hl.bind("XF86AudioMicMute",
-        hl.dsp.exec_cmd("ashell msg microphone-toggle-mute"),
+        hl.dsp.exec_cmd("dms ipc call mic mute"),
         {locked = true, repeating = true})
 
--- Brightness (with ashell OSD)
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("ashell msg brightness-up"),
+-- Brightness (with DMS OSD)
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd([[dms ipc call brightness increment 5 ""]]),
         {locked = true, repeating = true})
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("ashell msg brightness-down"),
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd([[dms ipc call brightness decrement 5 ""]]),
         {locked = true, repeating = true})
 
 -- Contrast: external monitors only (DDC/CI), no-op on internal
