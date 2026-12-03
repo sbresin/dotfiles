@@ -25,10 +25,6 @@ in
     es-de = pkg ../../packages/es-de;
     fastflowlm = pkgFull ../../packages/fastflowlm;
     export-ble-infos = pkg ../../packages/export-ble-infos;
-    forge-zsh-plugin = final.callPackage ../../packages/forgecode {
-      pkgs = final;
-      inherit inputs;
-    };
     friidump = pkg ../../packages/friidump;
     gnome-control-center-patched = pkg ../../packages/gnome-control-center-patched;
     hyprpaper-random = pkg ../../packages/hyprpaper-random;
@@ -36,7 +32,6 @@ in
     neovim-patched = pkgFull ../../packages/neovim-patched;
     pipewire-sbc-xq = pkgFull ../../packages/pipewire-sbc-xq;
     oclif = pkg ../../packages/oclif;
-    opencode = pkgFull ../../packages/opencode;
     opencode2 = final.unstable.callPackage ../../packages/opencode2 { pkgs = final.unstable; };
     razer-cli = pkg ../../packages/razer-cli;
     rpi4-uefi-firmware = pkg ../../packages/rpi4-uefi-firmware;

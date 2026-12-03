@@ -131,11 +131,6 @@ in
         src = pkgs.unstable.zsh-you-should-use;
         file = "share/zsh/plugins/you-should-use/you-should-use.plugin.zsh";
       }
-      # {
-      #   name = "forge";
-      #   src = pkgs.sebe.forge-zsh-plugin;
-      #   file = "share/forge-zsh-plugin/forge.plugin.zsh";
-      # }
     ];
     sessionVariables = {
       CARAPACE_BRIDGES = "zsh,fish,bash,inshellisense";
@@ -508,8 +503,7 @@ in
       # LLM stuff
       pkgs.sebe.opencode2
       codex
-      # claude-code
-      # inputs.forgecode.packages.${pkgs.system}.forge
+      claude-code
       rtk
       github-mcp-server
       terraform-mcp-server

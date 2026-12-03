@@ -34,11 +34,7 @@ update-pkg PKG *ARGS:
 	[[ -f "nix/packages/{{PKG}}/package.nix" ]] && file="nix/packages/{{PKG}}/package.nix"
 	nix-update "{{PKG}}" --flake --override-filename "$file" {{ARGS}}
 
-# update opencode (needs -s to also refresh the node_modules FOD hash)
-update-opencode:
-	just update-pkg opencode -s node_modules
-
-# update opencode v2 (custom script: v2 has tags only, no GitHub releases)
+# update opencode v2 (custom script: picks latest v2.* tag)
 update-opencode2:
 	./nix/packages/opencode2/update.sh
 
