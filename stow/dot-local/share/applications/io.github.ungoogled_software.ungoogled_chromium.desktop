@@ -1,0 +1,24 @@
+[Desktop Entry]
+Version=1.0
+Name=Ungoogled Chromium
+GenericName=Web Browser
+Comment=Access the Internet
+Exec=flatpak run --branch=stable --arch=x86_64 --command=/app/bin/chromium --file-forwarding io.github.ungoogled_software.ungoogled_chromium --disable-features=WaylandWpColorManagerV1 --extension-mime-request-handling=always-prompt-for-install @@u %U @@
+StartupWMClass=chromium-browser
+StartupNotify=true
+Terminal=false
+Icon=io.github.ungoogled_software.ungoogled_chromium
+Type=Application
+Categories=Network;WebBrowser;WebDevelopment;Viewer;
+Keywords=chrome;internet;browser;chromium;google;ungoogled;
+MimeType=application/pdf;application/rdf+xml;application/rss+xml;application/xhtml+xml;application/xhtml_xml;application/xml;image/gif;image/jpeg;image/png;image/webp;text/html;text/xml;x-scheme-handler/http;x-scheme-handler/https;
+Actions=new-window;new-private-window;
+X-Flatpak=io.github.ungoogled_software.ungoogled_chromium
+
+[Desktop Action new-window]
+Name=New Window
+Exec=flatpak run --branch=stable --arch=x86_64 --command=/app/bin/chromium --file-forwarding io.github.ungoogled_software.ungoogled_chromium --disable-features=WaylandWpColorManagerV1 --extension-mime-request-handling=always-prompt-for-install @@u %U @@
+
+[Desktop Action new-private-window]
+Name=New Incognito Window
+Exec=flatpak run --branch=stable --arch=x86_64 --command=/app/bin/chromium --file-forwarding io.github.ungoogled_software.ungoogled_chromium --disable-features=WaylandWpColorManagerV1 --extension-mime-request-handling=always-prompt-for-install --incognito @@u %U @@

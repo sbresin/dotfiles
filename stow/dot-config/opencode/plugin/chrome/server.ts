@@ -71,7 +71,10 @@ async function start(port: number): Promise<string> {
 		}
 		return `Port ${port} is already in use by another process — cannot start Chromium debugging.`
 	}
-	const pid = spawnDetached(CHROMIUM_BIN, [`--remote-debugging-port=${port}`])
+	const pid = spawnDetached(CHROMIUM_BIN, [
+		`--remote-debugging-port=${port}`,
+		"--disable-features=WaylandWpColorManagerV1",
+	])
 	if (!(await waitFor(() => isPortInUse(port), 5000))) {
 		return `Chromium was launched but port ${port} did not become available within 5 seconds. Check manually.`
 	}
