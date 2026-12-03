@@ -425,7 +425,6 @@ in
       dig
       # nix tools
       alejandra
-      nh
       nurl
       nix-update
       devbox

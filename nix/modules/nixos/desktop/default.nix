@@ -403,6 +403,24 @@ in
 
     services.speechd.enable = true;
 
+    # bpfland honors nice weights
+    services.ananicy = {
+      enable = true;
+      package = pkgs.ananicy-cpp;
+      rulesProvider = pkgs.ananicy-rules-cachyos;
+      # cgroup moves fail under systemd's hierarchy and only spam the log
+      settings = {
+        apply_cgroup = false;
+        cgroup_realtime_workaround = lib.mkForce false;
+      };
+      extraRules = [
+        {
+          name = "peek-a-meet";
+          nice = -5;
+        }
+      ];
+    };
+
     # Force DRM connector reprobe on resume from suspend (see
     # drm-connector-reprobe above for why).
     powerManagement.resumeCommands = ''

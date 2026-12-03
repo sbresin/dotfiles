@@ -101,6 +101,7 @@
         "claude-code"
         "xrt-plugin-amdxdna"
         "fastflowlm"
+        "rtk"
       ];
 
       # Shared nixpkgs config (allowUnfree + ROCm for Linux)

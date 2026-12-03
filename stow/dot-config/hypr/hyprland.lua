@@ -322,7 +322,7 @@ hl.config({binds = {workspace_back_and_forth = true}})
 
 -- See https://wiki.hypr.land/Configuring/Basics/Variables/#cursor
 -- Hide the cursor when typing; it reappears when the mouse is moved.
-hl.config({cursor = {hide_on_key_press = true}})
+hl.config({cursor = {hide_on_key_press = true, no_hardware_cursors = 1}})
 
 -- =================
 -- ====  INPUT  ====

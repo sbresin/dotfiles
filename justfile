@@ -68,6 +68,10 @@ update-nix-update-pkgs:
 update-packages:
 	./nix/scripts/update-packages.sh all
 
+# update flake inputs, then ALL packages
+[no-exit-message]
+update: update-flake update-packages
+
 # ── Build & Deploy ───────────────────────────────────────────────────
 
 # rebuild NixOS system config

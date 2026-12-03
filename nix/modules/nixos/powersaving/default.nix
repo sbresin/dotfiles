@@ -21,6 +21,7 @@ in
 
   config = lib.mkIf cfg.enable {
     services.tlp.enable = true;
+    services.tlp.pd.enable = true;
     services.tlp.settings = {
       NMI_WATCHDOG = 0;
 
