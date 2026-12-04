@@ -269,6 +269,46 @@ in
       systemd.enable = true;
     };
 
+    # oo7: desktop-agnostic Secret Service (org.freedesktop.secrets), unlocked
+    # at greetd login. Hand-rolled from unstable's services.oo7 because stable
+    # 26.05 has no pam oo7 option. ponytail: switch to services.oo7 +
+    # security.pam.services.greetd.oo7.enable once on 26.11.
+    systemd.packages = [ pkgs.unstable.oo7-server ];
+    systemd.user.services.oo7-daemon.wantedBy = [ "default.target" ];
+    security.wrappers.oo7-daemon = {
+      owner = "root";
+      group = "root";
+      capabilities = "cap_ipc_lock=ep";
+      source = "${pkgs.unstable.oo7-server}/libexec/oo7-daemon";
+    };
+    xdg.portal.extraPortals = [ pkgs.unstable.oo7-portal ];
+    security.pam.services.greetd.rules =
+      let
+        rules = config.security.pam.services.greetd.rules;
+        pam_oo7 = "${pkgs.unstable.oo7-pam}/lib/security/pam_oo7.so";
+      in
+      {
+        # pam_unix is "sufficient" and ends the stack, so prompt early
+        # (optional) and stash the password for pam_oo7, like upstream does.
+        auth.unix-early = {
+          order = rules.auth.unix.order - 20;
+          control = "optional";
+          modulePath = rules.auth.unix.modulePath;
+          settings.nullok = false;
+        };
+        auth.oo7 = {
+          order = rules.auth.unix.order - 10;
+          control = "optional";
+          modulePath = pam_oo7;
+        };
+        session.oo7 = {
+          order = rules.session.systemd.order + 10;
+          control = "optional";
+          modulePath = pam_oo7;
+          settings.auto_start = true;
+        };
+      };
+
     # hyprland ecosystem services managed via home-manager
     home-manager.sharedModules = [
       {
@@ -359,6 +399,7 @@ in
       libnotify # needed by hyprcap for notifications
       nwg-look # gsettings editor
       adwaita-icon-theme
+      oo7 # secret-tool replacement for the oo7 keyring
 
       loupe # gnome photo viewer
       papers # gnome pdf viewer
