@@ -1,0 +1,28 @@
+{
+  "dankAIUsage": {
+    "enabled": false,
+    "barUsageColors": false
+  },
+  "stayAwake": {
+    "enabled": true
+  },
+  "gpuUsage": {
+    "enabled": false
+  },
+  "agentIndicator": {
+    "enabled": true
+  },
+  "aiOverviewControl": {
+    "enabled": true,
+    "pinnedProviders": "claude,codex",
+    "refreshInterval": "300000",
+    "pillCompact": "false",
+    "showRemainingQuota": "false",
+    "barWindowOverrides": "claude:primary+secondary,codex:primary+secondary",
+    "providerSelection": "codex,claude",
+    "pillProviders": "codex,claude"
+  },
+  "sysMonitor": {
+    "enabled": true
+  }
+}

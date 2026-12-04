@@ -261,7 +261,7 @@ in
     services.gnome.sushi.enable = true;
 
     # Dux Shell: bar, notifications, OSD and polkit agent. Settings are
-    # GUI-managed in ~/.config/dms; hypridle/hyprlock/hyprpaper/hyprsunset stay.
+    # GUI-managed but stowed (stow/dot-config/dms); hypridle/hyprlock/hyprpaper/hyprsunset stay.
     programs.dux-shell = {
       enable = true;
       package = pkgs.unstable.dux-shell;
