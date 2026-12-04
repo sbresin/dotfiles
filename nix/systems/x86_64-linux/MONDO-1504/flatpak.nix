@@ -34,6 +34,13 @@
       "io.github.zen_browser.zen"
       "io.github.ungoogled_software.ungoogled_chromium"
       "com.google.Chrome"
+      # media
+      {
+        appId = "com.prodigytech.jellybox";
+        origin = "jellybox";
+        flatpakref = "https://flatpak.jellybox.app/jellybox.flatpakref";
+        sha256 = "14flc1lrrxfqcs5zl3kf40vdyhy19m9vk69kfpp084242gp9p2ka";
+      }
       # proprietary
       "com.slack.Slack"
     ];
