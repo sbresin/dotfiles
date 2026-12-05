@@ -25,3 +25,6 @@ _darcs
 # This lets OpenCode's auto-installed node_modules resolve correctly
 # for custom tool imports.
 ^/\.config/opencode
+
+# Dux atomically replaces this file when its installed plugins change.
+^/\.config/dms/plugins\.lock\.json$
