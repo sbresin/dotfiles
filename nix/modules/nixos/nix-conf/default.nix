@@ -59,6 +59,7 @@
         libGL # libGL.so.1
         libxkbcommon # libxkbcommon.so.0
         libx11 # libX11.so.6
+        vulkan-loader # libvulkan.so.1
         wayland
       ]);
   };

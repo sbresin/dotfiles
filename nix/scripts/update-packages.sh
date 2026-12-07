@@ -23,6 +23,7 @@ CUSTOM_PKGS=(
   "fastflowlm:./nix/packages/fastflowlm/update.sh"
   "opencode2:./nix/packages/opencode2/update.sh"
   "fastly-bin:./nix/packages/fastly-bin/update.sh"
+  "eden:./nix/packages/eden/update.sh"
 )
 
 # nix-update packages: "attr:relative/path/to/file.nix:extra args"
@@ -34,6 +35,8 @@ NIX_UPDATE_PKGS=(
   "oclif:nix/packages/oclif/default.nix:"
   "razer-cli:nix/packages/razer-cli/default.nix:"
   "apple-emoji-linux:nix/packages/apple-emoji-linux/default.nix:"
+  "duckstation:nix/packages/duckstation/default.nix:"
+  "nxpress:nix/packages/nxpress/default.nix:"
 )
 
 # ── Results arrays ───────────────────────────────────────────────────

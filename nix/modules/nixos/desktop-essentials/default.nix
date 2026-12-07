@@ -28,6 +28,8 @@ in
     programs.appimage = {
       enable = true;
       binfmt = true;
+      # Longshot's controller helper needs SDL3 outside the game's sandbox.
+      package = pkgs.appimage-run.override { extraPkgs = pkgs: [ pkgs.sdl3 ]; };
     };
 
     # Enable CUPS to print documents.

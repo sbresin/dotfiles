@@ -34,6 +34,10 @@ update-pkg PKG *ARGS:
 	[[ -f "nix/packages/{{PKG}}/package.nix" ]] && file="nix/packages/{{PKG}}/package.nix"
 	nix-update "{{PKG}}" --flake --override-filename "$file" {{ARGS}}
 
+# update Eden nightly (custom script uses the latest release, not tag ordering)
+update-eden:
+	./nix/packages/eden/update.sh
+
 # update opencode v2 (custom script: picks latest v2.* tag)
 update-opencode2:
 	./nix/packages/opencode2/update.sh

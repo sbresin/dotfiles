@@ -69,6 +69,8 @@ in
       };
     };
 
+    # security.wrappers.bwrap.setuid = lib.mkForce false;
+
     programs.gamescope = {
       enable = true;
       package = pkgs.unstable.gamescope;
@@ -95,17 +97,23 @@ in
       mgba
       ryubing
       cemu
-      rpcs3
+      # pkgs.sebe.duckstation
+      # pkgs.sebe.eden
+      # rpcs3
       # flycast
       # games
       solarus-launcher
+      (pkgs.sebe.dusklight.override {
+        enableNvidiaOffload = config.hardware.nvidia.prime.offload.enable;
+      })
+
       # os tools
       mangohud
       evtest-qt
-      nvtopPackages.intel
-      # nvtopPackages.nvidia
+      nvtop
       # rom tools
       mame.tools
+      pkgs.sebe.nxpress
       # pkgs.sebe.rusty-psn
       # pkgs.sebe.threedstool
     ];

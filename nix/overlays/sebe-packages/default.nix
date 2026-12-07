@@ -22,6 +22,9 @@ in
     dank-mono-nerd = pkg ../../packages/dank-mono-nerd;
     ddctoolbox = pkg ../../packages/ddctoolbox;
     docs-mcp-server = pkgFull ../../packages/docs-mcp-server;
+    duckstation = pkg ../../packages/duckstation;
+    dusklight = pkg ../../packages/dusklight;
+    eden = pkg ../../packages/eden;
     fastflowlm = pkgFull ../../packages/fastflowlm;
     fastly-bin = pkg ../../packages/fastly-bin;
     export-ble-infos = pkg ../../packages/export-ble-infos;
@@ -30,6 +33,7 @@ in
     hyprpaper-random = pkg ../../packages/hyprpaper-random;
     joycond = pkg ../../packages/joycond;
     neovim-patched = pkgFull ../../packages/neovim-patched;
+    nxpress = final.unstable.callPackage ../../packages/nxpress { };
     pipewire-sbc-xq = pkgFull ../../packages/pipewire-sbc-xq;
     oclif = pkg ../../packages/oclif;
     opencode2 = final.unstable.callPackage ../../packages/opencode2 { pkgs = final.unstable; };
