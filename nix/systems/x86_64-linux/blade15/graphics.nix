@@ -48,7 +48,8 @@
 
   hardware.nvidia = {
     open = true;
-    modesetting.enable = false;
+    # Required for Hyprland to drive outputs physically wired to NVIDIA.
+    modesetting.enable = true;
     nvidiaSettings = true;
     powerManagement.enable = false;
     powerManagement.finegrained = true;
@@ -60,7 +61,12 @@
         enableOffloadCmd = true;
       };
     };
-    package = config.boot.kernelPackages.nvidiaPackages.beta;
+    # Use unstable's driver recipe with stable dependencies to avoid mixing glibc versions.
+    package =
+      (config.boot.kernelPackages.callPackage
+        (pkgs.unstable.path + "/pkgs/os-specific/linux/nvidia-x11")
+        { }
+      ).latest;
   };
 
   specialisation.nvidia-off.configuration = {

@@ -3,17 +3,18 @@
 # UWSM sets XDG_CURRENT_DESKTOP from the binary name (start-hyprland), override it
 export XDG_CURRENT_DESKTOP='Hyprland'
 
-# use internal gpu by default
+# Default offload mode renders on Intel. HDMI is wired to NVIDIA, so use the
+# nvidia-sync or nvidia-discrete specialization when that connector is needed.
 export AQ_DRM_DEVICES='/dev/dri/card1'
 # export AQ_TRACE=1
 
 # set if nvidia is the primary GPU
 if [ "$PRIME_MODE" = "sync" ] || [ "$PRIME_MODE" = "discrete" ]; then
+	# card0 is NVIDIA and card1 is Intel on this machine.
+	export AQ_DRM_DEVICES='/dev/dri/card0:/dev/dri/card1'
 	export LIBVA_DRIVER_NAME='nvidia'
 	export __GLX_VENDOR_LIBRARY_NAME='nvidia'
 	export GBM_BACKEND='nvidia-drm'
-	# make Hyprland use both GPUs
-	export AQ_DRM_DEVICES='/dev/dri/card0:/dev/dri/card1'
 fi
 
 # app2unit integration
