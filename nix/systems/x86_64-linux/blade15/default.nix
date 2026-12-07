@@ -197,6 +197,7 @@
       ocrmypdf
       # GUI Apps
       easyeffects
+      kodi
       # kikit addons dropped: they pull in insecure pybars3 (CVE-2026-119716)
       pkgs.unstable.kicad
       freecad
