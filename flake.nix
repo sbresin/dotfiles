@@ -47,12 +47,6 @@
     # declarative flatpak installs
     nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=latest";
 
-    # nice little emoji picker
-    simplemoji = {
-      url = "github:SergioRibera/Simplemoji?ref=v1.2.5";
-      inputs.nixpkgs.follows = "nixpkgs-unstable";
-    };
-
     # Qt6 theme engine for Hyprland (replaces qt6ct)
     hyprqt6engine = {
       url = "github:hyprwm/hyprqt6engine";

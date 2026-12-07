@@ -76,8 +76,7 @@ local fileManager = "app2unit -s a -- nautilus -w"
 local menu = "socat /dev/null UNIX-CONNECT:$XDG_RUNTIME_DIR/walker/walker.sock"
 local notificationToggle = "dms ipc call notifications toggle"
 local lock = "pkill -x hyprlock; sleep 0.3; hyprlock"
-local emojiPicker =
-    "simplemoji --no-close --close-on-copy --font 'Apple Color Emoji' --show-preview --fuzzing-search --show-search --recent-type mixed --background-color '#26233a' --primary-color '#e0def4' --corner-radius 5"
+local emojiPicker = "systemctl --user start emote.service && emote"
 
 -- ====================
 -- ====  AUTOSTART ====
@@ -88,6 +87,8 @@ local emojiPicker =
 -- Dux Shell (bar, notifications, OSD, polkit) by its systemd user unit
 
 hl.on("hyprland.start", function()
+    -- Make Java/Swing use its non-reparenting window-manager compatibility path.
+    hl.exec_cmd("wmname LG3D")
     -- Random wallpaper
     hl.exec_cmd("~/.config/hypr/scripts/hyprpaper_random.sh")
     -- Monitor hotplug listener
@@ -575,6 +576,14 @@ hl.window_rule({
         pin = false
     },
     no_focus = true
+})
+
+hl.window_rule({
+    name = "emote-float",
+    match = {class = [[^com\.tomjwatson\.Emote$]]},
+    float = true,
+    center = true,
+    size = {520, 480}
 })
 
 -- ---- Peek-a-meet Floating ----

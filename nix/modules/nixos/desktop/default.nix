@@ -200,9 +200,6 @@ in
     # bluetooth gui and applet
     services.blueman.enable = true;
 
-    # network gui and applet
-    programs.nm-applet.enable = true;
-
     # walker application launcher + elephant backend
     systemd.user.services.walker = {
       description = "Walker application launcher";
@@ -237,6 +234,17 @@ in
       };
     };
 
+    # Emote's first invocation starts its daemon; wait for it before opening the picker.
+    systemd.user.services.emote = {
+      description = "Emote emoji picker";
+      partOf = [ "graphical-session.target" ];
+      serviceConfig = {
+        Type = "dbus";
+        BusName = "com.tomjwatson.Emote";
+        ExecStart = lib.getExe pkgs.unstable.emote;
+      };
+    };
+
     # TODO: nerdshade, lule,
     services.upower.enable = true;
 
@@ -268,6 +276,7 @@ in
       quickshell.package = pkgs.unstable.quickshell;
       systemd.enable = true;
     };
+    systemd.user.services.dms.environment.DMS_HIDE_TRAYIDS = "blueman";
 
     # oo7: desktop-agnostic Secret Service (org.freedesktop.secrets), unlocked
     # at greetd login. Hand-rolled from unstable's services.oo7 because stable
@@ -385,6 +394,7 @@ in
 
       elephant
       app2unit
+      wmname # Java/XWayland compatibility for non-reparenting window managers
       inputs.hyprcap.packages.${stdenv.hostPlatform.system}.default
       walker
       socat # needed to listen to hyprland event socket from bash
@@ -424,7 +434,7 @@ in
       weather
       dconf-editor # GTK settings
       pkgs.sebe.gnome-control-center-patched
-      inputs.simplemoji.packages.${stdenv.hostPlatform.system}.default
+      emote
       termusic
       # Wine with full support (32+64 bit, GStreamer for audio/video decoding)
       pkgs.wineWow64Packages.stagingFull
