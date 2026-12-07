@@ -41,6 +41,7 @@ in
     rpi4-uefi-firmware = pkg ../../packages/rpi4-uefi-firmware;
     rusty-psn = pkg ../../packages/rusty-psn;
     sf-cli = pkg ../../packages/sf-cli;
+    teddycloud = pkg ../../packages/teddycloud;
     threedstool = pkg ../../packages/threedstool;
     vial-udev-rules = pkg ../../packages/vial-udev-rules;
     workspace-mcp = pkgFull ../../packages/workspace-mcp;
