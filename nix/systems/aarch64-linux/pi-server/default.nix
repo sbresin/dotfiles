@@ -9,11 +9,29 @@
     ./pi-hole-container.nix
   ];
 
-  # Mainline kernel via the UEFI firmware (nixpkgs dropped linux_rpi4).
-  boot.initrd.availableKernelModules = [
-    "nvme"
-    "usbhid"
-    "usb_storage"
+  boot = {
+    # CM4 UEFI boot; firmware supplies the carrier-specific, patched device tree.
+    kernelPackages = lib.mkDefault pkgs.linuxPackages;
+    initrd.availableKernelModules = [
+      "nvme"
+      "usbhid"
+      "usb_storage"
+      "pcie-brcmstb"
+      "reset-raspberrypi"
+      "dwc2"
+    ];
+  };
+  # Do not replace firmware overlays, disabled eMMC, or per-device Ethernet data.
+  hardware.deviceTree.name = null;
+
+  sebe.impermanence.enable = true;
+  environment.persistence."/persistent".directories = [
+    {
+      directory = "/var/lib/systemd/timesync";
+      user = "systemd-timesync";
+      group = "systemd-timesync";
+      mode = "0755";
+    }
   ];
 
   boot.kernelParams = [
@@ -31,6 +49,7 @@
   # Use the systemd-boot EFI boot loader.
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = false;
+  boot.loader.systemd-boot.installDeviceTree = false;
 
   # Set your time zone.
   time.timeZone = "Europe/Berlin";
@@ -66,6 +85,17 @@
 
   systemd.network = {
     enable = true;
+    # Match the onboard driver, not a name or MAC that firmware/udev may change.
+    links."10-cm4-ethernet" = {
+      matchConfig.Driver = "bcmgenet";
+      linkConfig = {
+        NamePolicy = "";
+        Name = "eth0";
+        MACAddressPolicy = "none";
+        # Native address observed in the working firmware-configured generation.
+        MACAddress = "d8:3a:dd:b6:a7:8d";
+      };
+    };
     # silly fix for the service failing on nixos rebuild
     # wait-online.enable = lib.mkForce false;
     networks = {

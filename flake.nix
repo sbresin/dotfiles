@@ -216,6 +216,11 @@
 
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
 
+      checks.aarch64-linux.pi-server-dns = import ./nix/systems/aarch64-linux/pi-server/checks.nix {
+        inherit (nixpkgs) lib;
+        inherit (self.nixosConfigurations.pi-server) pkgs config;
+      };
+
       nixosConfigurations = {
         blade15 = mkNixos {
           hostPath = ./nix/systems/x86_64-linux/blade15;
