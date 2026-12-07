@@ -99,8 +99,10 @@
   };
 
   services.openssh.enable = true;
+  fileSystems."/persistent".neededForBoot = true;
+
   users.mutableUsers = false;
-  users.users.root.initialHashedPassword = "$6$7Sq/gCE9D0uBEAlt$QJJS0FCjeIk0dFyQi7MnZIm7nKZ4wYbubjNmCvFA5JqJa8Mzmgv2gCGY7UXDXSoEJPwBTL9cQNBkwrz2LzquJ.";
+  users.users.root.hashedPasswordFile = "/persistent/secrets/root-password-hash";
   users.users.sebe = {
     isNormalUser = true;
     shell = pkgs.zsh;
@@ -108,7 +110,7 @@
       "wheel"
       "docker"
     ];
-    initialHashedPassword = "$6$.7TC31zU0p1OfOH2$b7.CZMpPB.X6YFZMR5akKaEhDTlUPnUJc.gXmv1GqnVV528RuQKvqCp0sRTUk/ZXo.eofNBD9QUup6s9adyXI/";
+    hashedPasswordFile = "/persistent/secrets/sebe-password-hash";
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIARDUSJe+7l/6PKYcXQyFyoMYeZE7s/zGIbtoXmZfB7y sebe@blade15"
     ];

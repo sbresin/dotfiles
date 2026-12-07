@@ -45,6 +45,15 @@ shell: **xonsh**
 - `nh home switch -a ~/workspace/dotfiles/ -- --accept-flake-config`
 - `cd stow && stow --verbose --dotfiles --restow --target=$HOME .`
 
+## Local password files
+
+Before activating `blade15`, `MONDO-1504`, or `pi-server`, provision
+`/persistent/secrets/root-password-hash` and
+`/persistent/secrets/sebe-password-hash` on that host. `homelab` only uses the
+second file; its root account stays locked. Each file must be owned by root,
+mode `0600`, and contain one password hash. Generate fresh, distinct passwords
+and keep the files out of Git and the Nix store.
+
 ## Secure Boot setup and recovery
 
 This section covers initial Secure Boot setup and re-enrollment after a firmware
