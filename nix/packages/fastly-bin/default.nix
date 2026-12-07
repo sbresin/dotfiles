@@ -9,13 +9,13 @@
 let
   arch = if stdenvNoCC.hostPlatform.isAarch64 then "arm64" else "amd64";
   hashes = {
-    amd64 = "sha256-CHmsidi/pzq1N+b50L+/WDgroMLEXLUamjyJjcE2x8Q=";
-    arm64 = "sha256-3HNQtU1kL6dYBBcZFIY+6cCSwGbouZ8rvPBuShwmJKo=";
+    amd64 = "sha256-1iDLmcnYxIy3VzqpGDCZmmqXE4YdxTZTwaADEg6lyU4=";
+    arm64 = "sha256-Na6h3bMrDrAhC54yRNmgqK5uQP5H1E4uo9Qv/aYdmNg=";
   };
 in
 stdenvNoCC.mkDerivation rec {
   pname = "fastly-bin";
-  version = "17.2.0";
+  version = "17.3.0";
 
   src = fetchurl {
     url = "https://github.com/fastly/cli/releases/download/v${version}/fastly_v${version}_linux-${arch}.tar.gz";

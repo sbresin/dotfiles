@@ -35,12 +35,12 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "sf-cli";
-  version = "2.159.7";
+  version = "2.160.6";
 
   # TODO: install from npm instead, but set SF_INSTALLER, so auto updates work
   src = fetchurl {
-    url = "https://developer.salesforce.com/media/salesforce-cli/sf/versions/2.159.7/bd525eb/sf-v2.159.7-bd525eb-linux-x64.tar.xz";
-    hash = "sha256-wn53JLzjmiBmaVKdcn/sUES66BvV7oOFWst64Lvbw84=";
+    url = "https://developer.salesforce.com/media/salesforce-cli/sf/versions/2.160.6/8058da4/sf-v2.160.6-8058da4-linux-x64.tar.xz";
+    hash = "sha256-w0JHqVxWJknmeAayn9RB5nfW/p9M3bhWRpHlh6wdj7U=";
   };
 
   installPhase = ''

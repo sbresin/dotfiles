@@ -10,16 +10,16 @@
 }:
 buildNpmPackage rec {
   pname = "docs-mcp-server";
-  version = "3.5.0";
+  version = "3.6.0";
 
   src = fetchFromGitHub {
     owner = "arabold";
     repo = "docs-mcp-server";
     rev = "v${version}";
-    hash = "sha256-Z6MranDgbIE0sIL2b6YD25BgcHaY1TwmChkaN6hw9nk=";
+    hash = "sha256-3FxZs97o6QT3w/dR+jUbRLylNg1qThLsiJkoY+bJtuc=";
   };
 
-  npmDepsHash = "sha256-Pp873SGK0V3mnMQqeK2UxvS5682A/MuWH4pybu5Kbqs=";
+  npmDepsHash = "sha256-CtS/a8sgEqqaoxpJwtfQzZmjpa2TrBVdlyqSXl2PHn0=";
 
   nodejs = nodejs_22;
 
