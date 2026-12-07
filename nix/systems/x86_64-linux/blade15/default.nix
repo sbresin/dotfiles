@@ -53,6 +53,12 @@
   # SSD needs TRIM
   services.fstrim.enable = true;
 
+  # Remote deployments reach this cache through a reverse SSH tunnel.
+  services.nix-serve = {
+    enable = true;
+    bindAddress = "127.0.0.1";
+  };
+
   networking.hostName = "blade15";
   networking.networkmanager = {
     enable = true;

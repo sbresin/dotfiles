@@ -17,7 +17,7 @@ check:
 
 # update all flake inputs
 update-flake:
-	nix flake update --accept-flake-config
+	nix flake update
 
 # update nixpkgs-unstable to newest rev where PACKAGES are cached
 update-flake-cached +PACKAGES:
@@ -80,10 +80,29 @@ update: update-flake update-packages
 
 # rebuild NixOS system config
 os *ARGS:
-	nh os switch -a . -- --accept-flake-config {{ARGS}}
+	nh os switch -a . -- {{ARGS}}
 
 os-boot *ARGS:
-	nh os boot -a . -- --accept-flake-config {{ARGS}}
+	nh os boot -a . -- {{ARGS}}
+
+# build locally and stage the next boot generation via the loopback Nix cache
+os-boot-remote HOST TARGET:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	build_dir=$(mktemp -d)
+	trap 'rm -f -- "$build_dir/system"; rmdir -- "$build_dir"' EXIT
+	nh os build -H {{quote(HOST)}} --no-specialisation --out-link "$build_dir/system" .
+	system=$(readlink -f "$build_dir/system")
+	if [[ ! $system =~ ^/nix/store/[a-z0-9]{32}-[A-Za-z0-9+._?=-]+$ ]]; then
+	    echo "Expected a Nix store path, got: $system" >&2
+	    exit 1
+	fi
+	ssh -S none -a -t -o ExitOnForwardFailure=yes \
+	    -R 127.0.0.1:5000:127.0.0.1:5000 -- {{quote(TARGET)}} \
+	    "sudo -k sh -ec '
+	        nix copy --from http://127.0.0.1:5000 --no-check-sigs \"\$1\"
+	        exec nixos-rebuild boot --no-reexec --store-path \"\$1\"
+	    ' sh '$system'"
 
 # rebuild home-manager config
 home *ARGS:

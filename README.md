@@ -41,9 +41,13 @@ shell: **xonsh**
 
 ## usage
 
-- `nh os switch -a ~/workspace/dotfiles/ -- --accept-flake-config`
-- `nh home switch -a ~/workspace/dotfiles/ -- --accept-flake-config`
-- `cd stow && stow --verbose --dotfiles --restow --target=$HOME .`
+- `nh os switch -a ~/workspace/dotfiles/`
+- `nh home switch -a ~/workspace/dotfiles/`
+- `cd ~/workspace/dotfiles && stow --verbose --restow stow`
+
+The shared NixOS configuration sets up the `nix-community` binary cache. To
+use that cache from a fresh installer or another machine, configure it in the
+Nix settings of the machine doing the build.
 
 ## Local password files
 
@@ -69,7 +73,7 @@ Only run these commands on a new machine without existing keys:
 sudo sbctl create-keys
 
 # enable the secureboot module and rebuild
-nh os switch -a ~/workspace/dotfiles/ -- --accept-flake-config
+nh os switch -a ~/workspace/dotfiles/
 
 # enter firmware Setup Mode (see below), then enroll
 sudo sbctl enroll-keys --append --firmware-builtin --microsoft
