@@ -1,4 +1,5 @@
 {
+  inputs,
   lib,
   pkgs,
 
@@ -11,6 +12,7 @@
     ./graphics.nix
     ./flatpak.nix
     ./backups.nix
+    "${inputs.nixpkgs-unstable}/nixos/modules/services/networking/nordvpn.nix"
   ];
 
   # Use the systemd-boot EFI boot loader.
@@ -60,6 +62,22 @@
     ];
   };
 
+  services.nordvpn = {
+    enable = true;
+    package = pkgs.unstable.nordvpn;
+  };
+  # The unstable NordVPN manual section is absent from stable's redirect table.
+  documentation.nixos.checkRedirects = false;
+  networking.firewall.checkReversePath = "loose";
+  environment.persistence."/persistent".directories = [
+    {
+      directory = "/var/lib/nordvpn";
+      user = "nordvpn";
+      group = "nordvpn";
+      mode = "0750";
+    }
+  ];
+
   # Set your time zone.
   time.timeZone = "Europe/Berlin";
 
@@ -94,6 +112,7 @@
       "input"
       "uinput"
       "networkmanager"
+      "nordvpn"
       "lp"
       "scanner"
       "plugdev"
