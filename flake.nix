@@ -232,9 +232,6 @@
         in
         assert
           cfg.services.pihole-ftl.settings.dns.hosts == [
-            "192.168.178.10 jelly.home.sbresin.de"
-            "192.168.178.10 navi.home.sbresin.de"
-            "192.168.178.10 teddy.home.sbresin.de"
             "192.168.178.11 t.sbresin.de"
           ];
         assert !cfg.services.pihole-ftl.openFirewallDHCP;

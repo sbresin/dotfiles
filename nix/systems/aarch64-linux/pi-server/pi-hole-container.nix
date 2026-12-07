@@ -78,11 +78,8 @@ in
               listeningMode = "LOCAL";
             };
           };
-          # Live inventory supplied by the operator on 2026-11-23 was [].
+          # The device record is independent of the private HTTPS proxy.
           settings.dns.hosts = [
-            "192.168.178.10 jelly.home.sbresin.de"
-            "192.168.178.10 navi.home.sbresin.de"
-            "192.168.178.10 teddy.home.sbresin.de"
             "192.168.178.11 t.sbresin.de"
           ];
         };
