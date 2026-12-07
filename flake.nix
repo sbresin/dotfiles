@@ -216,12 +216,63 @@
 
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
 
+      checks.x86_64-linux.homelab-config = import ./nix/systems/x86_64-linux/homelab/checks.nix {
+        inherit (nixpkgs) lib;
+        inherit (self.nixosConfigurations.homelab) pkgs config;
+      };
+
       checks.aarch64-linux.pi-server-dns = import ./nix/systems/aarch64-linux/pi-server/checks.nix {
         inherit (nixpkgs) lib;
         inherit (self.nixosConfigurations.pi-server) pkgs config;
       };
 
+      checks.x86_64-linux.homelab-dns =
+        let
+          cfg = self.nixosConfigurations.pi-server.config.containers.pi-hole.config;
+        in
+        assert
+          cfg.services.pihole-ftl.settings.dns.hosts == [
+            "192.168.178.10 jelly.home.sbresin.de"
+            "192.168.178.10 navi.home.sbresin.de"
+            "192.168.178.10 teddy.home.sbresin.de"
+            "192.168.178.11 t.sbresin.de"
+          ];
+        assert !cfg.services.pihole-ftl.openFirewallDHCP;
+        assert builtins.elem "192.168.178.3/24" cfg.systemd.network.networks."40-mv-eth0".address;
+        self.nixosConfigurations.homelab.pkgs.writeText "homelab-dns-check" "Pi-hole homelab records verified.\n";
+
       nixosConfigurations = {
+        usb-installer = nixpkgs.lib.nixosSystem {
+          modules = [
+            ({ modulesPath, ... }: {
+              imports = [
+                (modulesPath + "/installer/cd-dvd/installation-cd-minimal.nix")
+              ];
+              nixpkgs.hostPlatform = "x86_64-linux";
+              networking.hostName = "nixos-usb";
+              users.users.root.openssh.authorizedKeys.keys = [
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIARDUSJe+7l/6PKYcXQyFyoMYeZE7s/zGIbtoXmZfB7y sebe@blade15"
+              ];
+              services.openssh.settings.PasswordAuthentication = false;
+              isoImage.squashfsCompression = "zstd";
+            })
+          ];
+        };
+
+        homelab = mkNixos {
+          hostPath = ./nix/systems/x86_64-linux/homelab;
+          extraModules = [ inputs.disko.nixosModules.default ];
+        };
+
+        homelab-bootstrap = self.nixosConfigurations.homelab.extendModules {
+          modules = [
+            ({ lib, ... }: {
+              boot.lanzaboote.measuredBoot.enable = lib.mkForce false;
+              boot.lanzaboote.pkiBundle = lib.mkForce "/persistent/var/lib/sbctl";
+            })
+          ];
+        };
+
         blade15 = mkNixos {
           hostPath = ./nix/systems/x86_64-linux/blade15;
           extraModules = [

@@ -59,6 +59,20 @@
     bindAddress = "127.0.0.1";
   };
 
+  fileSystems."/mnt/homelab-ssd" = {
+    device = "100.64.86.81:/srv/ssd-storage";
+    fsType = "nfs";
+    options = [
+      "rw"
+      "vers=4.2"
+      "resvport"
+      "nofail"
+      "x-systemd.automount"
+      "x-systemd.idle-timeout=5min"
+      "x-systemd.mount-timeout=15s"
+    ];
+  };
+
   networking.hostName = "blade15";
   networking.networkmanager = {
     enable = true;
