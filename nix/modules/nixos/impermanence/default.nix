@@ -37,8 +37,11 @@ in
         "/var/lib/sbctl"
         "/var/lib/systemd/backlight"
         "/var/lib/systemd/coredump"
+        "/var/lib/systemd/timers"
         "/var/lib/tailscale"
         "/etc/NetworkManager/system-connections"
+      ]
+      ++ lib.optionals config.services.colord.enable [
         {
           directory = "/var/lib/colord";
           user = "colord";
